@@ -46,14 +46,11 @@ def test_profiles():
     assert balanced.redact_vlan_ids is False
     assert balanced.fail_on_unknown_strings is True
 
-    standard = CloakConfig.from_profile("standard")
-    assert standard.profile == "standard"
-    assert standard.ip_mode == "topology"
-    assert standard.fail_on_unknown_strings is False
-
+    with pytest.raises(ValueError):
+        CloakConfig.from_profile("standard")
     with pytest.raises(ValueError):
         CloakConfig.from_profile("does-not-exist")
-    assert set(PROFILES) == {"max-sec", "balanced", "standard"}
+    assert set(PROFILES) == {"max-sec", "balanced"}
 
 
 def test_config_json_round_trip_and_overrides(tmp_path: Path):
@@ -88,9 +85,9 @@ def test_config_json_round_trip_and_overrides(tmp_path: Path):
     final = CloakConfig.load(
         partial,
         profile_override="max-sec",
-        overrides={"ip_mode": "opaque", "profile": "standard"},
+        overrides={"ip_mode": "opaque", "profile": "balanced"},
     )
-    assert final.profile == "standard"
+    assert final.profile == "balanced"
     assert final.ip_mode == "opaque"
 
 

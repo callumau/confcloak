@@ -275,20 +275,20 @@ def test_audit_clean_sanitized_text_passes(tmp_path: Path):
     assert report.findings == []
 
 
-def test_audit_standard_vs_balanced_unknown_strings():
+def test_audit_fail_on_unknown_strings_toggle():
     text = 'description "hello world"\n'
     balanced = CloakConfig.from_profile("balanced")
-    standard = CloakConfig.from_profile("standard")
+    relaxed = CloakConfig.from_profile("balanced")
+    relaxed.fail_on_unknown_strings = False
     assert balanced.fail_on_unknown_strings is True
-    assert standard.fail_on_unknown_strings is False
 
     balanced_report = audit_files({"x": text}, balanced)
     assert balanced_report.passed is False
     assert any(f.severity == "MEDIUM" for f in balanced_report.findings)
 
-    standard_report = audit_files({"x": text}, standard)
-    assert standard_report.passed is True
-    assert any(f.severity == "MEDIUM" for f in standard_report.findings)
+    relaxed_report = audit_files({"x": text}, relaxed)
+    assert relaxed_report.passed is True
+    assert any(f.severity == "MEDIUM" for f in relaxed_report.findings)
 
 
 def test_audit_report_helpers():

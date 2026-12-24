@@ -238,18 +238,4 @@ PROFILES: dict[str, dict] = {
         "fail_on_unknown_strings": True,
         "store_secrets_in_vault": False,
     },
-    "standard": {
-        "ip_mode": "topology",
-        "preserve_well_known_services": True,
-        "redact_custom_ports": False,
-        "redact_comments": True,
-        "redact_banners": True,
-        "redact_asns": True,
-        "redact_vlans": True,
-        "redact_vlan_ids": False,
-        "redact_interface_names": False,
-        "strict_audit": True,
-        "fail_on_unknown_strings": False,
-        "store_secrets_in_vault": False,
-    },
 }

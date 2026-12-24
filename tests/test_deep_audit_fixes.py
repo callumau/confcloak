@@ -138,9 +138,10 @@ def test_h1_audit_flags_unbalanced_quotes_only_when_strict() -> None:
     assert unbalanced
     assert unbalanced[0].severity == "MEDIUM"
 
-    standard = CloakConfig.from_profile("standard")
+    relaxed = CloakConfig.from_profile("balanced")
+    relaxed.fail_on_unknown_strings = False
     findings = audit_text(
-        'set description "unterminated secret\n', "x.conf", standard
+        'set description "unterminated secret\n', "x.conf", relaxed
     )
     assert not any(f.category == "unbalanced_quote" for f in findings)
 
@@ -665,7 +666,8 @@ def test_m2_audit_cli_profile_precedence_and_no_discovery(
     env = _env()
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".confcloak.json").write_text(
-        json.dumps({"profile": "standard"}), encoding="utf-8"
+        json.dumps({"profile": "balanced", "fail_on_unknown_strings": False}),
+        encoding="utf-8",
     )
     source = tmp_path / "raw.conf"
     source.write_text('description "hello world"\n', encoding="utf-8")
@@ -674,9 +676,11 @@ def test_m2_audit_cli_profile_precedence_and_no_discovery(
     result = runner.invoke(app, ["audit", str(source)], env=env)
     assert result.exit_code == 1, result.output
 
-    # Explicit --config profile standard is respected because --profile defaults None.
-    explicit = tmp_path / "standard.json"
-    CloakConfig.from_profile("standard").to_json_file(explicit)
+    # Explicit --config profile is respected because --profile defaults to None.
+    explicit = tmp_path / "relaxed.json"
+    relaxed = CloakConfig.from_profile("balanced")
+    relaxed.fail_on_unknown_strings = False
+    relaxed.to_json_file(explicit)
     result = runner.invoke(
         app,
         ["audit", str(source), "--config", str(explicit)],
