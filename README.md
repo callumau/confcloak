@@ -6,6 +6,8 @@ combines vendor-aware grammar parsers with a post-quantum-safe encrypted mapping
 independent, fail-closed leak audit gate.
 
 > **New to ConfCloak?** See the **[Full End-to-End Workflow & Examples Guide](docs/WORKFLOW.md)** for real **Before / After** FortiGate & Huawei configs, a sample `AI_CONTEXT.md`, and a complete `RESTORE_REPORT.md` checklist.
+>
+> **Security & Threat Model:** See **[SECURITY.md](SECURITY.md)** for cryptographic details, residual risks, and the high-security operational checklist.
 
 ## Overview
 
@@ -40,7 +42,8 @@ independent, fail-closed leak audit gate.
   HMAC-SHA3-256 over a random 256-bit vault secret and a domain-separated `(category, value)`
   pair. This prevents offline dictionary/equality attacks on the vault while preserving
   repeatable placeholder IDs.
-- **Atomic vault writes** with `0600` permissions and permission warnings on open.
+- **Neutral sanitized filenames**: by default `clean` writes sanitized outputs as `FILE_0001.<ext>` (preventing customer/site/hostname leaks via filenames or `AI_CONTEXT.md`) and automatically restores original filenames on `restore` (pass `--preserve-filenames` to opt out).
+- **Atomic vault writes** with `0600` permissions, parent-symlink rejection, and permission warnings on open.
 - **Failure behavior**: decryption failure, malformed vaults, or an audit failure abort without
   writing sanitized output. `--no-strict` is an explicit opt-out for inspection workflows.
 - **No passphrase CLI flag**: passphrases are read from the hidden prompt or
