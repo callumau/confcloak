@@ -20,17 +20,39 @@ ConfCloak combines **20 vendor-aware parsers**, a **local encrypted vault**, and
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
+Keep **one folder (and one vault) per project**:
+
+```text
+projects/
+├── acme-dc-migration/
+│   ├── .confcloak.vault        # local only (0600) — never upload or commit
+│   ├── .confcloak.json         # local only (0600) — auto-loaded by `clean`
+│   ├── configs/                # raw configs from devices
+│   ├── sanitized/              # safe to upload to AI (AI_CONTEXT.md + FILE_####.*)
+│   ├── ai_modified/            # AI-edited sanitized configs
+│   └── lab_ready/              # restored configs + RESTORE_REPORT.md
+└── contoso-fw-audit/
+    ├── .confcloak.vault        # separate vault = zero cross-project correlation
+    ├── .confcloak.json
+    ├── configs/
+    └── sanitized/
+```
+
 ```bash
 uv sync
 
-# 1. Create an encrypted vault + starter .confcloak.json (prompts securely for passphrase)
-uv run confcloak init --dir ./case-123 --write-config
+# 1. Create an encrypted vault + starter .confcloak.json in the project folder
+uv run confcloak init --dir ./projects/acme-dc-migration --write-config
 
-# 2. Sanitize a folder of configs (writes ./sanitized/ with AI_CONTEXT.md + FILE_####.*)
-uv run confcloak clean ./configs --vault ./case-123/.confcloak.vault -o ./sanitized
+# 2. Sanitize configs (auto-loads .confcloak.json from the vault folder)
+uv run confcloak clean ./projects/acme-dc-migration/configs \
+  --vault ./projects/acme-dc-migration/.confcloak.vault \
+  -o ./projects/acme-dc-migration/sanitized
 
-# 3. Restore AI-edited configs (writes ./lab_ready/ with original filenames + RESTORE_REPORT.md)
-uv run confcloak restore ./ai_modified --vault ./case-123/.confcloak.vault -o ./lab_ready
+# 3. Restore AI-edited configs (restores original filenames + writes RESTORE_REPORT.md)
+uv run confcloak restore ./projects/acme-dc-migration/ai_modified \
+  --vault ./projects/acme-dc-migration/.confcloak.vault \
+  -o ./projects/acme-dc-migration/lab_ready
 ```
 
 Passphrases are read from a hidden prompt or `CONFCLOAK_PASSPHRASE` (never a CLI flag).
@@ -100,7 +122,7 @@ Only fields you want to customize need to be set — everything else inherits fr
 
 ## Supported vendors (20)
 
-Auto-detected by default (`--vendor auto`; override with `--vendor <name>`). Run `uv run confcloak vendors` to list all parser engines.
+Mixed-vendor folders work out of the box: ConfCloak **auto-detects the vendor of each individual file** (`--vendor auto`) and converts all of them together with shared cross-device IP/token mappings. Use `--vendor <name>` to force a specific parser, or run `uv run confcloak vendors` to list all parser engines.
 
 - **Firewalls:** `fortigate`, `paloalto`, `checkpoint`, `cisco_asa`, `sonicwall`, `sophos`, `watchguard`
 - **Routers & Switches:** `cisco_ios`, `cisco_nxos`, `arista`, `juniper`, `huawei`, `h3c_comware`, `nokia_sros`, `vyos_edgeos`, `aruba`, `dell_os10`, `extreme`, `mikrotik`

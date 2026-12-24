@@ -2,6 +2,44 @@
 
 A complete walkthrough from raw FortiGate + Huawei configs to AI-assisted design, safe restoration, and lab/production deployment.
 
+## Recommended folder structure (multiple projects)
+
+Keep **one folder and one vault per project** so tokens and synthetic IPs never correlate across unrelated networks or projects. `.confcloak.json` stays right next to `.confcloak.vault` (never inside `configs/` or `sanitized/`) because it often holds sensitive org/site names in `force_redact_patterns`.
+
+```text
+projects/
+├── acme-dc-migration/
+│   ├── .confcloak.vault        # LOCAL ONLY (0600) — encrypted mapping vault
+│   ├── .confcloak.json         # LOCAL ONLY (0600) — auto-loaded by `clean`
+│   ├── audit.json              # LOCAL ONLY (0600) — optional leak audit report
+│   ├── configs/                # raw configs pulled from devices
+│   │   ├── fw01_fortigate.conf
+│   │   └── sw01_huawei.cfg
+│   ├── sanitized/              # SAFE TO SHARE WITH AI
+│   │   ├── AI_CONTEXT.md
+│   │   ├── FILE_0001.conf
+│   │   └── FILE_0002.cfg
+│   ├── ai_modified/            # configs edited by AI
+│   │   ├── FILE_0001.conf
+│   │   └── FILE_0002.cfg
+│   └── lab_ready/              # restored for lab/production validation
+│       ├── RESTORE_REPORT.md   # LOCAL ONLY (0600) — secrets + new IPAM checklist
+│       ├── fw01_fortigate.conf
+│       └── sw01_huawei.cfg
+│
+├── contoso-fw-audit/           # separate project, separate vault
+│   ├── .confcloak.vault
+│   ├── .confcloak.json
+│   ├── configs/
+│   └── sanitized/
+│
+└── branch-wan-refresh/         # another project, separate vault
+    ├── .confcloak.vault
+    ├── .confcloak.json
+    ├── configs/
+    └── sanitized/
+```
+
 ## Workflow at a glance
 
 ```text
