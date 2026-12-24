@@ -66,23 +66,6 @@ uv sync
 uv run confcloak vendors
 ```
 
-## IP modes explained: Topology-preserving synthetic IPs vs. Opaque IPs
-
-ConfCloak supports two ways of hiding IP addresses and subnets (`--ip-mode topology` vs `--ip-mode opaque`):
-
-| Mode | What it does | Example input | Example output | Best for |
-|---|---|---|---|---|
-| **`topology`** (default in all profiles) | Replaces your real networks with **randomly shuffled fake IPs** (private RFC1918 → `100.64.0.0/10` first, public → `198.18.0.0/15` first, IPv6 → `fd00::/8` & `2001:db8::/32` / `3fff::/20`; automatically overflowing into IANA-reserved `240.0.0.0/4` / `3fff::/20` pools for massive configs) while **preserving subnet math, CIDR masks, and parent/child containment**. | `10.50.0.0/16`<br>`10.50.10.0/24`<br>`10.50.10.5`<br>`203.0.113.10` | `100.72.0.0/16`<br>`100.72.10.0/24`<br>`100.72.10.5`<br>`198.19.44.10` | **AI troubleshooting & security audits.** The AI can still verify whether a firewall rule matches a host, spot shadowed/overlapping routes, and trace traffic from FortiGate → Huawei → F5 without knowing a single bit of your real IP space. |
-| **`opaque`** (explicit opt-in via `--ip-mode opaque` or JSON config) | Replaces every IP and subnet with a completely **meaningless sequential token** (`IP_0001`, `NET_0001`). Even subnet sizes (`/16` vs `/24`) and whether two hosts share a subnet are hidden. | `10.50.0.0/16`<br>`10.50.10.0/24`<br>`10.50.10.5`<br>`203.0.113.10` | `NET_0001`<br>`NET_0002`<br>`IP_0001`<br>`IP_0002` | **Maximum-secrecy reviews** where you want zero topology or network-size inference (e.g., syntax checks, finding unused objects, or reviewing policy structure). |
-
-**Global cross-folder routing alignment:** when sanitizing a folder containing routers, switches, and firewalls, ConfCloak builds one shared topology map across every file. Summary routes, child subnets, host addresses, and transit next-hops are all aligned globally, so a remapped `/24` on a switch or firewall remains strictly inside the remapped `/16` summary route on a router, host offsets are preserved, and shared next-hops keep identical synthetic IPs on every device.
-
-In both modes:
-- Special structural addresses (`0.0.0.0/0`, `127.0.0.0/8`, `255.255.255.255`, `224.0.0.0/24`) and subnet/wildcard masks (`255.255.255.0`, `0.0.0.255`) are preserved so configs remain syntactically valid.
-- Mappings are **consistent across all files** in a folder and **reversible** via `confcloak restore`.
-
----
-
 ## Security profiles and configuration
 
 Profiles are selected with `--profile` or stored in `.confcloak.json`.
