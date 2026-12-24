@@ -1,0 +1,22 @@
+set deviceconfig system hostname pa-fw-01
+set deviceconfig system domain corp.acme.com
+set deviceconfig system ip-address 10.80.0.10
+set deviceconfig system login-banner "Authorized access only - netops@acme.com"
+set mgt-config users netops phash "$1$PaloAltoPasswordHash"
+set mgt-config users netops permissions role-based superuser yes
+set zone trust-zone-pa network layer3 ethernet1/1
+set zone untrust-zone-pa network layer3 ethernet1/2
+set address srv-pa-db ip-netmask 10.80.50.20
+set address srv-pa-db description "Database server"
+set address-group grp-pa-db static [ srv-pa-db ]
+set service svc-pa-app-tcp protocol tcp port 8443
+set rulebase security rules allow-db-outbound from trust-zone-pa
+set rulebase security rules allow-db-outbound to untrust-zone-pa
+set rulebase security rules allow-db-outbound source [ grp-pa-db ]
+set rulebase security rules allow-db-outbound destination any
+set rulebase security rules allow-db-outbound service svc-pa-app-tcp
+set rulebase security rules allow-db-outbound action allow
+set rulebase security rules allow-db-outbound description "Allow DB outbound"
+set network interface ethernet ethernet1/1 ip 10.80.1.1/24
+set network virtual-router vr-main interface [ ethernet1/1 ethernet1/2 ]
+set network ikv vpn ipsec crypto-proxy ike-gw-pa ikev2 pre-shared-key "PaloPskSecret123!"

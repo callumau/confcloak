@@ -1,0 +1,21 @@
+# Check Point Gaia R81.20
+set hostname cp-gw-01
+set domainname corp.acme.com
+set snmp community public-ro
+set snmp contact "NetOps netops@acme.com"
+set snmp location "DC1 Rack8"
+set user netops uid 1001 homedir /home/netops shell /bin/bash
+add user admin-checkpoint uid 1002
+set user netops password-hash "$6$CheckPointHashValue"
+set bgp external remote-as 65050 on
+set bgp external local-as 65050
+add access-rule name allow-cp-outbound
+set access-rule allow-cp-outbound source-address srv-cp-01
+set access-rule allow-cp-outbound service svc-cp-https
+set network object srv-cp-01 ip-address 10.110.20.10
+set network object grp-cp-servers members srv-cp-01
+set interface eth0 ipv4-address 10.110.1.1 mask-length 24
+set static-route default nexthop gateway address 10.110.1.254 on
+add nat-rule original-packet source srv-cp-01 translated-packet source hide
+set dns secondary 10.110.1.53
+set message "Authorized access only"

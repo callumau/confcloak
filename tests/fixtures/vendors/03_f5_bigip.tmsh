@@ -1,0 +1,40 @@
+# TMSH-VERSION: 15.1.0
+cm device /Common/bigip-edge-01 {
+    hostname bigip-edge-01.corp.acme.com
+    management-ip 10.10.5.10/24
+    configsync-ip 10.10.5.11
+}
+sys global-settings {
+    hostname bigip-edge-01
+    gui-setup disabled
+}
+auth user /Common/netops-admin {
+    encrypted-password $6$abcdefghijklmnop
+    role admin
+}
+net vlan /Common/vlan-mgmt {
+    tag 110
+    interfaces { 1.1 }
+}
+net self /Common/self-10.10.5.10 {
+    address 10.10.5.10/24
+    vlan /Common/vlan-mgmt
+}
+ltm node /Common/node-app01 {
+    address 10.20.30.21
+}
+ltm pool /Common/pool-web {
+    members {
+        /Common/node-app01:80 { address 10.20.30.21 }
+    }
+}
+ltm virtual /Common/vs-web-https {
+    destination /Common/10.20.30.100:443
+    pool /Common/pool-web
+    description "Customer web VIP - webops@acme.com"
+}
+ltm rule /Common/irule-http-rewrite {
+    when HTTP_REQUEST {
+        HTTP::redirect "https://portal.acme.com/login"
+    }
+}

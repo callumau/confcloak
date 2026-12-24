@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration>
+  <System>
+    <Hostname>sfos-fw-01</Hostname>
+    <Domain>corp.acme.com</Domain>
+    <AdminEmail>netops@acme.com</AdminEmail>
+  </System>
+  <Interface name="PortA">
+    <Description>WAN uplink</Description>
+    <IPAddress>203.0.113.70</IPAddress>
+    <Subnet>255.255.255.248</Subnet>
+    <MACAddress>aa:bb:cc:dd:ee:01</MACAddress>
+  </Interface>
+  <Interface name="PortB">
+    <Description>LAN core</Description>
+    <IPAddress>10.170.1.1</IPAddress>
+    <Subnet>255.255.255.0</Subnet>
+  </Interface>
+  <Zone name="zone-sophos-lan"/>
+  <Zone name="zone-sophos-wan"/>
+  <FirewallRule name="allow-sophos-outbound">
+    <SourceZone>zone-sophos-lan</SourceZone>
+    <DestinationZone>zone-sophos-wan</DestinationZone>
+    <Source>grp-sophos-servers</Source>
+    <Service>svc-sophos-https</Service>
+    <Action>accept</Action>
+  </FirewallRule>
+  <Address name="srv-sophos-01">10.170.20.10</Address>
+  <AddressGroup name="grp-sophos-servers">
+    <Member>srv-sophos-01</Member>
+  </AddressGroup>
+  <User name="netops-sophos">
+    <Password>$6$SophosPasswordHash</Password>
+  </User>
+  <SNMP>
+    <Community>sophos-ro</Community>
+    <Location>DC1 Rack55</Location>
+    <Contact>NetOps netops@acme.com</Contact>
+  </SNMP>
+  <Banner>Authorized access only - netops@acme.com</Banner>
+</Configuration>

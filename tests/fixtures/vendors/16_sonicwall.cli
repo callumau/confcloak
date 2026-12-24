@@ -1,0 +1,20 @@
+# SonicWall SonicOS 7.0 configuration
+config sonicwall
+hostname son-ftd-01
+ip domain-name corp.acme.com
+address-object srv-son-01 host 10.160.20.10
+address-object grp-son-servers range 10.160.20.0 10.160.20.255
+service-object svc-son-8443 tcp 8443
+interface X0
+  nameif lan-son-zone
+  ip address 10.160.1.1 255.255.255.0
+interface X1
+  nameif wan-son-zone
+  ip address 203.0.113.60 255.255.255.0
+access-rule allow-son-outbound from lan-son-zone to wan-son-zone source srv-son-01 service svc-son-8443 action allow
+nat-policy nat-son-outbound source srv-son-01 translated-source interface X1
+zone security zone-son-dmz
+user add netops-son password SonicWallPass123
+snmp-server community son-ro
+snmp-server location DC1 Rack44
+snmp-server contact NetOps
