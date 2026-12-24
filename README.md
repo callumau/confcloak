@@ -426,3 +426,7 @@ lab or production use. The report also includes:
   redacted config line for one-way `REDACTED_SECRET_*` values (passwords, PSKs, SNMP communities,
   certificates) that must be restored manually.
 - **Warnings**: hallucinated/unknown placeholders with exact line numbers.
+
+## License
+
+Licensed under the [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).
