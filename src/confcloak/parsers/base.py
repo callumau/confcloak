@@ -6,7 +6,7 @@ import ipaddress
 import re
 from abc import ABC, abstractmethod
 
-from confcloak.audit import PLACEHOLDER_RE, SAFE_VENDOR_KEYWORDS
+from confcloak.audit import SAFE_VENDOR_KEYWORDS
 from confcloak.config import CloakConfig
 from confcloak.ip_mapper import (
     IPMapper,
@@ -115,10 +115,6 @@ _AUTH_HEADER_RE = re.compile(
 )
 
 
-def _is_placeholder(value: str) -> bool:
-    return PLACEHOLDER_RE.fullmatch(value.strip()) is not None
-
-
 def _is_network_or_synthetic(value: str) -> bool:
     stripped = value.strip()
     if not stripped:
@@ -150,15 +146,41 @@ class SanitizeContext:
         ip_mapper: IPMapper,
         config: CloakConfig,
         known_symbols: dict[str, str] | None = None,
+        harvest_only: bool = False,
+        input_literals: set[str] | None = None,
     ) -> None:
         self.vault = vault
         self.ip_mapper = ip_mapper
         self.config = config
         self.known_symbols: dict[str, str] = known_symbols if known_symbols is not None else {}
+        self.harvest_only = harvest_only
+        self.input_literals: set[str] = (
+            set(input_literals) if input_literals is not None else set()
+        )
+        self._compiled_force_patterns = [
+            re.compile(pattern, re.IGNORECASE)
+            for pattern in config.force_redact_patterns
+        ]
+        self._known_symbols_re: re.Pattern[str] | None = None
+        self._known_symbols_count: int = 0
+
+    def is_known_placeholder(self, value: str) -> bool:
+        stripped = value.strip()
+        return (
+            stripped in self.vault.placeholder_index
+            and stripped not in self.input_literals
+        )
 
     def is_allowlisted(self, value: str) -> bool:
         lowered = value.lower()
         return any(word.lower() == lowered for word in self.config.allowlist_words)
+
+    def _scrub_embedded_credentials(self, value: str) -> str:
+        if _URL_USERINFO_RE.search(value):
+            value = self._scrub_url_credentials(value)
+        if _AUTH_HEADER_RE.search(value):
+            value = self._scrub_auth_headers(value)
+        return value
 
     def map_entity(
         self,
@@ -168,8 +190,12 @@ class SanitizeContext:
         reversible: bool = True,
         remember: bool = True,
     ) -> str:
-        if _is_placeholder(value):
+        if self.harvest_only and not remember:
+            return "__CONFCLOAK_HARVEST_MASK__"
+        if self.is_known_placeholder(value):
             return value
+        if not self.harvest_only:
+            value = self._scrub_embedded_credentials(value)
         if self.is_allowlisted(value):
             return value
         if (
@@ -190,12 +216,21 @@ class SanitizeContext:
             reversible=reversible,
             store_secret=self.config.store_secrets_in_vault,
         )
-        if remember and reversible and len(value) >= 3:
-            self.known_symbols[value] = placeholder
+        if remember and reversible and len(value) >= 3 and not value.isdigit():
+            lower_value = value.lower()
+            generic_token = (
+                lower_value in WELL_KNOWN_SERVICES
+                or lower_value in BUILTIN_ZONES
+                or lower_value in _SAFE_LOWER
+            )
+            if not generic_token:
+                self.known_symbols[value] = placeholder
         return placeholder
 
     def map_secret(self, value: str) -> str:
-        if _is_placeholder(value):
+        if self.harvest_only:
+            return "__CONFCLOAK_HARVEST_MASK__"
+        if self.is_known_placeholder(value):
             return value
         return self.vault.get_or_create(
             "SECRET",
@@ -243,7 +278,7 @@ class SanitizeContext:
             if port.isdigit():
                 host_core = core
                 port_suffix = f":{port}"
-        if _is_placeholder(host_core) or self.is_allowlisted(host_core):
+        if self.is_known_placeholder(host_core) or self.is_allowlisted(host_core):
             return host
         candidate_ip = host_core
         if candidate_ip.startswith("[") and candidate_ip.endswith("]"):
@@ -279,21 +314,49 @@ class SanitizeContext:
         return _PEM_RE.sub(replace_block, text)
 
     def scrub_inline_tokens(self, line: str) -> str:
+        if self.harvest_only:
+            return line
         line = self.scrub_bgp_asns(line)
         line = self._scrub_url_credentials(line)
         line = self._scrub_auth_headers(line)
         line = self.scrub_interface_tokens(line)
         # 1. User supplied force-redact patterns.
-        for pattern in self.config.force_redact_patterns:
-            compiled = re.compile(pattern, re.IGNORECASE)
-
-            def replace_forced(match: re.Match[str]) -> str:
-                token = match.group(0)
-                if not token:
-                    return token
-                return self.map_entity("CUSTOM", token, remember=False)
-
-            line = compiled.sub(replace_forced, line)
+        inline_token_chars = frozenset(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            "0123456789+/=_.-:@"
+        )
+        for compiled in self._compiled_force_patterns:
+            spans: list[tuple[int, int]] = []
+            last_end = 0
+            for match in compiled.finditer(line):
+                if match.start() < last_end:
+                    continue
+                start, end = match.span()
+                while start > 0 and line[start - 1] in inline_token_chars:
+                    start -= 1
+                while end < len(line) and line[end] in inline_token_chars:
+                    end += 1
+                if start < last_end:
+                    continue
+                spans.append((start, end))
+                last_end = end
+            if not spans:
+                continue
+            pieces: list[str] = []
+            cursor = 0
+            for start, end in spans:
+                pieces.append(line[cursor:start])
+                token = line[start:end]
+                if token:
+                    if is_high_entropy_secret(token):
+                        pieces.append(self.map_secret(token))
+                    else:
+                        pieces.append(
+                            self.map_entity("CUSTOM", token, remember=False)
+                        )
+                cursor = end
+            pieces.append(line[cursor:])
+            line = "".join(pieces)
 
         # 2. Email addresses.
         line = _EMAIL_RE.sub(
@@ -306,7 +369,7 @@ class SanitizeContext:
         # 4. FQDNs / domains.
         def replace_fqdn(match: re.Match[str]) -> str:
             fqdn = match.group(0)
-            if _is_placeholder(fqdn) or self.is_allowlisted(fqdn):
+            if self.is_known_placeholder(fqdn) or self.is_allowlisted(fqdn):
                 return fqdn
             if not is_fqdn_like(fqdn):
                 return fqdn
@@ -339,21 +402,34 @@ class SanitizeContext:
         return line
 
     def replace_known_symbols(self, line: str) -> str:
-        for real in sorted(self.known_symbols, key=len, reverse=True):
-            placeholder = self.known_symbols[real]
-            pattern = re.compile(
-                r"(?<![A-Za-z0-9_-])" + re.escape(real) + r"(?![A-Za-z0-9_-])"
+        if self.harvest_only or not self.known_symbols:
+            return line
+        if (
+            self._known_symbols_re is None
+            or self._known_symbols_count != len(self.known_symbols)
+        ):
+            alternation = "|".join(
+                re.escape(key)
+                for key in sorted(self.known_symbols, key=len, reverse=True)
             )
-            line = pattern.sub(lambda _m, p=placeholder: p, line)
-        return line
+            self._known_symbols_re = re.compile(
+                r"(?<![A-Za-z0-9_-])(?:" + alternation + r")(?![A-Za-z0-9_-])"
+            )
+            self._known_symbols_count = len(self.known_symbols)
+        return self._known_symbols_re.sub(
+            lambda match: self.known_symbols[match.group(0)], line
+        )
 
     def scrub_quoted_strings(self, line: str, category: str = "DESC") -> str:
+        if self.harvest_only:
+            return line
+
         def replace_quoted(match: re.Match[str]) -> str:
             inner = match.group(1) if match.group(1) is not None else match.group(2)
             stripped = inner.strip()
             if not stripped:
                 return match.group(0)
-            if _is_placeholder(stripped):
+            if self.is_known_placeholder(stripped):
                 return match.group(0)
             if self.is_allowlisted(stripped):
                 return match.group(0)
@@ -368,6 +444,19 @@ class SanitizeContext:
                 return match.group(0)
             if _is_network_or_synthetic(stripped):
                 return match.group(0)
+            try:
+                if "/" in stripped:
+                    ipaddress.ip_network(stripped, strict=False)
+                    return match.group(0)
+                ipaddress.ip_address(stripped)
+                return match.group(0)
+            except ValueError:
+                pass
+            if _URL_USERINFO_RE.search(stripped) or _AUTH_HEADER_RE.search(stripped):
+                scrubbed = self._scrub_embedded_credentials(stripped)
+                placeholder = self.map_entity(category, scrubbed, remember=False)
+                quote = match.group(0)[0]
+                return f"{quote}{placeholder}{quote}"
             placeholder = self.map_entity(category, stripped, remember=False)
             quote = match.group(0)[0]
             return f"{quote}{placeholder}{quote}"

@@ -68,6 +68,7 @@ class Vault:
         self.entries = entries or {}
         self.placeholder_index = placeholder_index or {}
         self.ip_state = ip_state or {}
+        self.reserved_placeholders: set[str] = set()
         now = _utc_now()
         self.created_at = created_at or now
         self.updated_at = updated_at or now
@@ -82,6 +83,8 @@ class Vault:
     ) -> Vault:
         path = Path(path)
         _reject_symlink_path(path)
+        if not isinstance(passphrase, str) or not passphrase:
+            raise VaultError("Vault passphrase must not be empty")
         if kdf_params is not None and not isinstance(kdf_params, dict):
             raise VaultError("Invalid KDF params")
         try:
@@ -104,6 +107,7 @@ class Vault:
     @classmethod
     def open(cls, path: Path, passphrase: str) -> Vault:
         path = Path(path)
+        _reject_symlink_path(path)
         try:
             size = path.stat().st_size
         except OSError as exc:
@@ -192,6 +196,8 @@ class Vault:
             raise
 
     def rotate_passphrase(self, new_passphrase: str) -> None:
+        if not isinstance(new_passphrase, str) or not new_passphrase:
+            raise VaultError("Vault passphrase must not be empty")
         self._passphrase = new_passphrase
         self.save()
 
@@ -211,12 +217,19 @@ class Vault:
 
         cat_key = category
         idx = self.counters.get(cat_key, 0) + 1
-        self.counters[cat_key] = idx
         base = prefix or category
-        if not reversible:
-            placeholder = f"REDACTED_{base}_{idx:04d}"
-        else:
-            placeholder = f"{base}_{idx:04d}"
+        while True:
+            if not reversible:
+                placeholder = f"REDACTED_{base}_{idx:04d}"
+            else:
+                placeholder = f"{base}_{idx:04d}"
+            if (
+                placeholder not in self.placeholder_index
+                and placeholder not in self.reserved_placeholders
+            ):
+                break
+            idx += 1
+        self.counters[cat_key] = idx
 
         real = real_value if (reversible or store_secret) else None
         entry = {

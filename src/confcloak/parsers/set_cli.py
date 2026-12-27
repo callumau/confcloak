@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 
 from confcloak.parsers.base import BaseParser, SanitizeContext
-from confcloak.secrets import is_secret_field_name
+from confcloak.schemas import VendorSchema, load_vendor_schema
+from confcloak.secrets import PLACEHOLDER_RE, is_secret_field_name
 
 _TOKEN_RE = re.compile(r'"[^"]*"|\'[^\']*\'|\[|\]|\S+')
 _MIKROTIK_KV_RE = re.compile(
-    r'(?P<key>[A-Za-z0-9_-]+)=(?P<val>"[^"]*"|\'[^\']*\'|[^\s]+)'
+    r'(?P<key>[A-Za-z0-9_-]+)='
+    r'(?P<val>"[^"]*"|\'[^\']*\'|.*?)(?=\s+[A-Za-z0-9_-]+=|$)'
 )
 
 _PALO_ROOTS = {
@@ -80,6 +82,23 @@ _CLI_STOP_WORDS = {
     "static",
     "dynamic",
     "filter",
+}
+
+_CLI_SECRET_QUALIFIERS = {
+    "0",
+    "5",
+    "7",
+    "8",
+    "9",
+    "key",
+    "ascii-text",
+    "hex",
+    "cipher",
+    "encrypted",
+    "simple",
+    "irreversible-cipher",
+    "md5",
+    "sha",
 }
 
 
@@ -217,17 +236,150 @@ def _apply_secret_or_desc_keys(
             if nxt is not None and ctx.config.redact_comments:
                 mapped[nxt] = _map_token(ctx, tokens[nxt], "DESC", remember=False)
                 index = nxt
-        elif lower in {"banner", "message"}:
+        elif (
+            lower in {"banner", "message", "login-banner", "motd", "motd-and-banner"}
+            or lower.endswith("-banner")
+        ):
             nxt = _next_index(tokens, index + 1)
+            while nxt is not None and tokens[nxt].strip("\"'").lower() in {
+                "motd",
+                "login-banner",
+                "banner",
+                "message",
+            }:
+                nxt = _next_index(tokens, nxt + 1)
             if nxt is not None and ctx.config.redact_banners:
                 mapped[nxt] = _map_token(ctx, tokens[nxt], "BANNER", remember=False)
                 index = nxt
+        elif lower == "community" and index > 0 and tokens[index - 1].lower() == "snmp-setting":
+            nxt = _next_index(tokens, index + 1)
+            if nxt is not None:
+                mapped[nxt] = _map_token(ctx, tokens[nxt], "OBJ")
+                index = nxt
+        elif lower == "key":
+            nxt = _next_index(tokens, index + 1)
+            if nxt is not None and re.fullmatch(r"\d+", tokens[nxt].strip("\"'")):
+                index = nxt
+            elif nxt is not None:
+                mapped[nxt] = _map_secret_token(ctx, tokens[nxt])
+                index = nxt
         elif is_secret_field_name(lower) or lower == "phash":
             nxt = _next_index(tokens, index + 1)
+            while nxt is not None and tokens[nxt].strip("\"'").lower() in _CLI_SECRET_QUALIFIERS:
+                nxt = _next_index(tokens, nxt + 1)
             if nxt is not None:
                 mapped[nxt] = _map_secret_token(ctx, tokens[nxt])
                 index = nxt
         index += 1
+
+
+def _map_schema_palo_token(
+    ctx: SanitizeContext, token: str, category: str
+) -> str:
+    unquoted = token
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}:
+        unquoted = token[1:-1]
+    if PLACEHOLDER_RE.fullmatch(unquoted):
+        return token
+    if category == "DESC":
+        if not ctx.config.redact_comments:
+            return token
+        return _map_token(ctx, token, "DESC", remember=False)
+    if category == "BANNER":
+        if not ctx.config.redact_banners:
+            return token
+        return _map_token(ctx, token, "BANNER", remember=False)
+    if category == "VLAN":
+        if not ctx.config.redact_vlans:
+            return token
+        return _map_token(ctx, token, "VLAN", remember=False)
+    if category == "IFACE":
+        if not ctx.config.redact_interface_names:
+            return token
+        return _map_interface_token(ctx, token)
+    if category == "ASN":
+        if not ctx.config.redact_asns:
+            return token
+        if re.fullmatch(r"\d+(?:\.\d+)?", unquoted):
+            quote = token[0] if unquoted != token else ""
+            return f"{quote}{ctx.map_asn(unquoted)}{quote}"
+        return token
+    return _map_token(ctx, token, category, remember=False)
+
+
+def _apply_palo_schema_identifiers(
+    ctx: SanitizeContext,
+    schema: VendorSchema,
+    tokens: list[str],
+    mapped: list[str],
+) -> None:
+    stop = _CLI_STOP_WORDS | {
+        "from",
+        "to",
+        "source",
+        "destination",
+        "security",
+        "rules",
+        "rulebase",
+        "address",
+        "zone",
+        "application",
+    }
+    consumed: set[int] = set()
+    for index, token in enumerate(tokens):
+        if index in consumed:
+            continue
+        if token in {"[", "]", "{", "}", ";", ","}:
+            continue
+        if len(token) >= 2 and token[0] in {'"', "'"} and token[-1] == token[0]:
+            continue
+        category = schema.identifier_category(token)
+        if category is None:
+            continue
+        next_index = index + 1
+        while next_index < len(tokens) and tokens[next_index] in {
+            "[",
+            "]",
+            "{",
+            "}",
+            ";",
+            ",",
+        }:
+            next_index += 1
+        if next_index >= len(tokens):
+            continue
+        next_token = tokens[next_index]
+        next_unquoted = next_token
+        if (
+            len(next_token) >= 2
+            and next_token[0] == next_token[-1]
+            and next_token[0] in {'"', "'"}
+        ):
+            next_unquoted = next_token[1:-1]
+        if next_token != "[" and next_unquoted.lower() in stop:
+            continue
+        if next_token == "[":
+            cursor = next_index + 1
+            while cursor < len(tokens) and tokens[cursor] != "]":
+                if cursor not in consumed:
+                    if (
+                        tokens[cursor].lower() not in stop
+                        and mapped[cursor] == tokens[cursor]
+                    ):
+                        mapped[cursor] = _map_schema_palo_token(
+                            ctx, tokens[cursor], category
+                        )
+                    consumed.add(cursor)
+                cursor += 1
+            consumed.add(next_index)
+            if cursor < len(tokens):
+                consumed.add(cursor)
+        elif next_index not in consumed:
+            if mapped[next_index] == tokens[next_index]:
+                mapped[next_index] = _map_schema_palo_token(
+                    ctx, next_token, category
+                )
+            consumed.add(next_index)
 
 
 class SetCliParser(BaseParser):
@@ -296,6 +448,7 @@ class SetCliParser(BaseParser):
 
     def _process_palo_set(self, ctx: SanitizeContext, tokens: list[str]) -> list[str]:
         mapped = list(tokens)
+        schema = load_vendor_schema("paloalto")
         _apply_secret_or_desc_keys(ctx, tokens, mapped)
         if len(tokens) >= 3 and tokens[0].lower() == "set":
             root = tokens[1].lower()
@@ -324,14 +477,39 @@ class SetCliParser(BaseParser):
                 elif len(tokens) >= 4 and tokens[2].lower() == "service":
                     mapped[3] = _map_token(ctx, tokens[3], "SVC")
                 for idx, token in enumerate(tokens):
-                    if token.lower() == "virtual-router" and idx + 1 < len(tokens):
+                    lower_token = token.lower()
+                    if lower_token == "virtual-router" and idx + 1 < len(tokens):
                         mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "VRF")
                     if (
-                        token.lower() == "ike"
+                        lower_token == "ike"
                         and idx + 2 < len(tokens)
                         and tokens[idx + 1].lower() == "gateway"
                     ):
                         mapped[idx + 2] = _map_token(ctx, tokens[idx + 2], "OBJ")
+                    if (
+                        lower_token in {"crypto-profiles", "tunnels", "proposal"}
+                        and idx + 1 < len(tokens)
+                    ):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
+                    if lower_token in {"local-as", "peer-as", "as-number", "autonomous-system"}:
+                        nxt = _next_index(tokens, idx + 1)
+                        if nxt is not None and re.fullmatch(
+                            r"\d+(?:\.\d+)?", tokens[nxt].strip("\"'")
+                        ):
+                            mapped[nxt] = ctx.map_asn(tokens[nxt].strip("\"'"))
+                    if lower_token == "interface-management-profile" and idx + 1 < len(tokens):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
+                    if lower_token == "peer-group" and idx + 1 < len(tokens):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
+                    if lower_token == "peer" and idx + 1 < len(tokens):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
+                    if (
+                        lower_token in {"import", "export"}
+                        and idx > 0
+                        and tokens[idx - 1].lower() == "route-map"
+                        and idx + 1 < len(tokens)
+                    ):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
                 for idx, token in enumerate(tokens):
                     inner_token = token.strip("\"'")
                     if re.fullmatch(
@@ -341,7 +519,7 @@ class SetCliParser(BaseParser):
                         flags=re.IGNORECASE,
                     ):
                         mapped[idx] = _map_interface_token(ctx, token)
-            elif root == "service":
+            elif root in {"service", "service-group"}:
                 mapped[2] = _map_token(ctx, tokens[2], "SVC")
             elif root == "zone":
                 mapped[2] = _map_token(ctx, tokens[2], "ZONE")
@@ -392,6 +570,11 @@ class SetCliParser(BaseParser):
                                 )
                             pos += 1
                         break
+            elif root == "deviceconfig":
+                for idx, token in enumerate(tokens):
+                    if token.lower() == "trap-server-manager" and idx + 1 < len(tokens):
+                        mapped[idx + 1] = _map_token(ctx, tokens[idx + 1], "OBJ")
+        _apply_palo_schema_identifiers(ctx, schema, tokens, mapped)
         return mapped
 
     def _process_juniper_set(self, ctx: SanitizeContext, tokens: list[str]) -> list[str]:
@@ -670,9 +853,9 @@ class SetCliParser(BaseParser):
                 tokens = _TOKEN_RE.findall(raw.strip())
                 mapped = self._process_unified_set(ctx, tokens)
                 line = indent + " ".join(token for token in mapped if token != "")
+            line = ctx.scrub_quoted_strings(line)
             line = ctx.replace_known_symbols(line)
             line = ctx.scrub_inline_tokens(line)
-            line = ctx.scrub_quoted_strings(line)
             output.append(line)
 
         result = "\n".join(output)

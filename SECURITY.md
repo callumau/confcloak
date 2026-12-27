@@ -32,6 +32,9 @@ ConfCloak's security controls, design trade-offs, and operational checklist for 
 3. **Free-text org/site names:** Populate `force_redact_patterns` in `.confcloak.json` with your company name, customer names, site codes, and ticket prefixes (e.g., `["ACME", "MEL01", "CHG\\d+"]`) as a defense-in-depth guarantee.
 4. **Local-only artifacts:** `.confcloak.vault`, `RESTORE_REPORT.md`, and `audit.json` are local-only (`0600`). Never upload them to an AI or commit them to git.
 5. **Lab validation required:** `restore` is a deterministic text mapper, not a vendor compiler. Complete `RESTORE_REPORT.md` and validate in a lab before production deployment.
+6. **Unquoted identifiers and embedded scripts:** Regex/grammar auditing cannot guarantee 100% detection of unquoted internal identifiers or arbitrary embedded scripts (iRules, EEM applets, RouterOS scripts). Review such sections manually and use `force_redact_patterns` for known naming schemes.
+7. **Security posture disclosure:** Topology-preserving and `balanced`-profile configs intentionally keep operational structure and may still expose security posture, misconfigurations, and structural fingerprints even when identifiers are redacted.
+8. **Defense-in-depth for regulated workloads:** For regulated enterprise workloads, use ConfCloak as defense-in-depth alongside a private or enterprise Zero-Data-Retention (ZDR) AI endpoint. Do not treat ConfCloak as a standalone security boundary when sending data to untrusted consumer AI platforms.
 
 ## 3. High-security operational checklist
 

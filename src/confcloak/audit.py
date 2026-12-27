@@ -127,6 +127,7 @@ _SECRET_KW_ALT = "|".join(
     )
 )
 _VALUE_TOKEN = r'(?:"[^"\n]*"|\'[^\'\n]*\'|\S+)'
+_SECRET_KEY_QUALIFIER_RE = r"(?:(?:0|5|7|8|9|md5|sha\S*)\s+)*"
 _SNMP_USER_AUTH_RE = re.compile(
     rf"(?i)\bsnmp-server\s+user\b[^\n]*?\bauth\s+\S+\s+({_VALUE_TOKEN})"
 )
@@ -135,14 +136,17 @@ _SNMP_USER_PRIV_RE = re.compile(
 )
 _MESSAGE_DIGEST_KEY_RE = re.compile(
     rf"(?i)\bmessage-digest-key\s+\d+\s+(?:md5|sha\S*)\s+"
-    rf"(?:(?:0|7|8|9)\s+)?({_VALUE_TOKEN})"
+    rf"{_SECRET_KEY_QUALIFIER_RE}({_VALUE_TOKEN})"
 )
 _STANDBY_AUTH_RE = re.compile(
     rf"(?i)\bstandby\s+\S+\s+authentication\s+(?:md5\s+)?"
-    rf"(?:key-string\s+)?({_VALUE_TOKEN})"
+    rf"(?:key-string\s+)?{_SECRET_KEY_QUALIFIER_RE}({_VALUE_TOKEN})"
 )
 _KEY_STRING_RE = re.compile(
-    rf"(?i)\bkey-string\s+(?:(?:0|7|8|9|md5|sha\S*)\s+)?({_VALUE_TOKEN})"
+    rf"(?i)\bkey-string\s+{_SECRET_KEY_QUALIFIER_RE}({_VALUE_TOKEN})"
+)
+_NTP_AUTH_KEY_RE = re.compile(
+    r"(?i)^\s*ntp\s+authentication-key\s+\d+\s+\S+(?:\s+(.*))?$"
 )
 _DEDICATED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     _SNMP_USER_AUTH_RE,
@@ -152,8 +156,9 @@ _DEDICATED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     _KEY_STRING_RE,
 )
 _SECRET_QUALIFIERS = (
-    r"(?:0|5|7|8|9|simple|cipher|irreversible-cipher|encrypted|md5|sha"
-    r"|ro|rw|read|write|readonly|readwrite|read-only|read-write|ENC)"
+    r"(?:0|5|7|8|9|simple|cipher|irreversible-cipher|encrypted|md5|sha\S*"
+    r"|ro|rw|read|write|readonly|readwrite|read-only|read-write|ENC"
+    r"|key|ascii-text|hex)"
 )
 _SECRET_LINE_RE = re.compile(
     rf"(?i)(?<![A-Za-z0-9_-])(?:{_SECRET_KW_ALT})[\s:=]+"
@@ -179,6 +184,15 @@ _AUTH_HEADER_VIOLATION_RE = re.compile(
     r"(?!REDACTED_SECRET_\d{4}\b)\S+"
 )
 _XML_SECRET_RE = re.compile(r"<([A-Za-z0-9_:-]+)>([^<]+)</\1>")
+_XML_TAG_RE = re.compile(r"<(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>")
+_XML_METADATA_RE = re.compile(r"(?i)<!--|<!DOCTYPE|<!ENTITY|<\?")
+_XML_CDATA_LINE_RE = re.compile(r"<!\[CDATA\[(.*?)(?:\]\]>|$)")
+_XML_ATTR_RE = re.compile(
+    r'([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*("[^"]*"|\'[^\']*\')'
+)
+_XML_SECRET_TAG_NAMES = frozenset(
+    {"pwd", "passwd", "pass", "credential", "cred", "apikey", "token", "secret", "psk"}
+)
 _URL_USERINFO_SNIPPET_RE = re.compile(
     r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@"
 )
@@ -367,6 +381,11 @@ _SAFE_TRAILING_TOKENS = frozenset(
         "|",
         "group",
         "view",
+        "access-class",
+        "autocommand",
+        "nopassword",
+        "one-time",
+        "rotary",
         "access-list",
         "acl",
         "source",
@@ -400,6 +419,13 @@ _SAFE_TRAILING_TOKENS = frozenset(
         "ospf",
         "disabled",
         "enabled",
+        "encrypted",
+        "version",
+        "prefer",
+        "priv-mode",
+        "authentication-mode",
+        "auth-mode",
+        "key-id",
     }
 ) | frozenset(word.lower() for word in SAFE_VENDOR_KEYWORDS)
 
@@ -440,11 +466,193 @@ def _is_safe_trailing_token(token: str) -> bool:
     return False
 
 
+_TRAILING_TOKEN_RE = re.compile(
+    r'"[^"\n]*"|\'[^\'\n]*\'|[{};,\[\]|]|[^\s{};,\[\]|]+'
+)
+_TRAILING_PUNCTUATION = frozenset({"[", "]", "{", "}", ";", ",", "|"})
+_VERSION_ARG_RE = re.compile(r"(?:v?\d[A-Za-z0-9._()/-]*|[A-Za-z]+-\d[A-Za-z0-9._()/-]*)")
+_NUMERIC_ARG_RE = re.compile(r"\d+(?:\.\d+)?")
+_SAFE_NUMERIC_PAIR_KEYWORDS = frozenset(
+    {"privilege", "rotary", "timeout", "level", "key-id"}
+)
+_SAFE_IDENTIFIER_PAIR_KEYWORDS = frozenset(
+    {
+        "access-class",
+        "acl",
+        "access-list",
+        "role",
+        "group",
+        "view",
+        "service-type",
+        "authentication-mode",
+        "auth-mode",
+        "priv-mode",
+    }
+)
+_NTP_KEY_QUALIFIERS = frozenset(
+    {
+        "0",
+        "5",
+        "7",
+        "8",
+        "9",
+        "ascii-text",
+        "hex",
+        "simple",
+        "cipher",
+        "encrypted",
+        "md5",
+        "sha",
+    }
+)
+_ALGORITHM_TOKENS = frozenset(
+    {
+        "md5",
+        "sha",
+        "sha1",
+        "sha224",
+        "sha256",
+        "sha384",
+        "sha512",
+        "aes",
+        "aes128",
+        "aes192",
+        "aes256",
+        "des",
+        "3des",
+        "simple",
+        "cipher",
+        "encrypted",
+        "priv",
+        "auth",
+    }
+)
+
+
+def _unquote_token(token: str) -> str:
+    stripped = token.strip()
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in {'"', "'"}:
+        return stripped[1:-1]
+    return stripped
+
+
+def _trailing_tokens(line: str, start_pos: int) -> list[tuple[str, int, int]]:
+    return [
+        (match.group(0), match.start(), match.end())
+        for match in _TRAILING_TOKEN_RE.finditer(line, start_pos)
+    ]
+
+
+def _trailing_violation_spans(line: str, end_pos: int) -> list[tuple[int, int]]:
+    tokens = _trailing_tokens(line, end_pos)
+    bad: list[tuple[int, int]] = []
+    index = 0
+    while index < len(tokens):
+        token, start, end = tokens[index]
+        if token.startswith("#"):
+            break
+        if token in _TRAILING_PUNCTUATION:
+            index += 1
+            continue
+        unquoted = _unquote_token(token)
+        lowered = unquoted.lower()
+        if lowered == "autocommand":
+            # Remaining tokens are the autocommand argument.
+            break
+        if lowered in {"priv", "auth"}:
+            cursor = index + 1
+            while cursor < len(tokens):
+                next_token = tokens[cursor][0]
+                if _REDACTED_SECRET_RE.fullmatch(next_token):
+                    break
+                next_unquoted = _unquote_token(next_token)
+                next_lower = next_unquoted.lower()
+                if (
+                    next_lower in _ALGORITHM_TOKENS
+                    or next_lower in _NTP_KEY_QUALIFIERS
+                    or re.fullmatch(r"\d+", next_unquoted)
+                ):
+                    cursor += 1
+                    continue
+                break
+            if cursor < len(tokens) and _REDACTED_SECRET_RE.fullmatch(
+                tokens[cursor][0]
+            ):
+                index = cursor + 1
+                continue
+            if cursor < len(tokens):
+                bad.append((tokens[cursor][1], tokens[cursor][2]))
+                index = cursor + 1
+            else:
+                index = cursor
+            continue
+        if lowered in _SAFE_NUMERIC_PAIR_KEYWORDS:
+            if index + 1 >= len(tokens):
+                index += 1
+                continue
+            next_unquoted = _unquote_token(tokens[index + 1][0])
+            if _NUMERIC_ARG_RE.fullmatch(next_unquoted):
+                index += 2
+                continue
+            bad.append((tokens[index + 1][1], tokens[index + 1][2]))
+            index += 2
+            continue
+        if lowered == "version":
+            if index + 1 >= len(tokens):
+                index += 1
+                continue
+            next_unquoted = _unquote_token(tokens[index + 1][0])
+            if _VERSION_ARG_RE.fullmatch(next_unquoted):
+                index += 2
+                continue
+            bad.append((tokens[index + 1][1], tokens[index + 1][2]))
+            index += 2
+            continue
+        if lowered in _SAFE_IDENTIFIER_PAIR_KEYWORDS:
+            if index + 1 >= len(tokens):
+                index += 1
+                continue
+            if tokens[index + 1][0] in _TRAILING_PUNCTUATION:
+                index += 1
+                continue
+            index += 2
+            continue
+        if _is_safe_trailing_token(token):
+            index += 1
+            continue
+        bad.append((start, end))
+        index += 1
+    return bad
+
+
 def _trailing_violation(line: str, end_pos: int) -> bool:
-    trailing = _immediate_trailing_token(line, end_pos)
-    if trailing is None:
+    return bool(_trailing_violation_spans(line, end_pos))
+
+
+def _ntp_auth_key_violation(line: str) -> bool:
+    match = _NTP_AUTH_KEY_RE.match(line)
+    if match is None:
         return False
-    return not _is_safe_trailing_token(trailing[0])
+    rest = match.group(1) or ""
+    rest_start = match.start(1) if match.group(1) is not None else len(line)
+    tokens = _trailing_tokens(rest, 0)
+    value_end: int | None = None
+    for token, _start, end in tokens:
+        if token.startswith("#"):
+            break
+        if token in _TRAILING_PUNCTUATION:
+            continue
+        unquoted = _unquote_token(token)
+        lowered = unquoted.lower()
+        if lowered in _NTP_KEY_QUALIFIERS or re.fullmatch(r"\d+", unquoted):
+            continue
+        if _REDACTED_SECRET_RE.fullmatch(token):
+            value_end = rest_start + end
+            break
+        return True
+    if value_end is None:
+        return True
+    return bool(_trailing_violation_spans(line, value_end))
 
 
 def _redact_dedicated_secret_values(line: str) -> str:
@@ -474,13 +682,8 @@ def _redact_secret_values_in_line(line: str) -> str:
 
     edits: list[tuple[int, int]] = []
     for match in _REDACTED_SECRET_SEARCH_RE.finditer(line):
-        trailing = _immediate_trailing_token(line, match.end())
-        if trailing is None:
-            continue
-        token, start, end = trailing
-        if not _is_safe_trailing_token(token):
-            edits.append((start, end))
-    for start, end in reversed(edits):
+        edits.extend(_trailing_violation_spans(line, match.end()))
+    for start, end in sorted(set(edits), reverse=True):
         line = line[:start] + "[LEAK_REDACTED]" + line[end:]
     return line
 
@@ -488,20 +691,53 @@ def _redact_secret_values_in_line(line: str) -> str:
 def _secret_line_violation(line: str) -> bool:
     if _BENIGN_HEADER_RE.fullmatch(line):
         return False
+    # Structural SNMP community object headers (F5/JunOS-style blocks).
+    if re.match(r"(?i)^\s*(?:sys\s+)?snmp\s+community\s+\S+\s*\{\s*$", line):
+        return False
+    if re.match(r"(?i)^\s*community\s+/\S+\s*$", line):
+        return False
+    # NTP key identifiers are references, not key material.
+    if re.match(r"(?i)^\s*ntp\s+server\b.*\bkey\s+\d+\b", line):
+        return False
+    if re.match(r"(?i)^\s*ntp\s+trusted-key\s+\d+\b", line):
+        return False
+    if _NTP_AUTH_KEY_RE.match(line):
+        return _ntp_auth_key_violation(line)
+    # BGP route-map/community-list attributes are not credentials.
+    if re.match(r"(?i)^\s*(?:set|delete|add|remove)\s+community\b", line):
+        return False
+    if re.match(r"(?i)^\s*community\s+(?:add|remove|delete|replace)\b", line):
+        return False
+    if re.match(r"(?i)^\s*community\s+\S+\s+members\b", line):
+        return False
+
+    # Mask structural keyword/identifier pairs that are not secret values.
+    masked_line = re.sub(
+        r"(?i)(\bsnmp-setting\s+)community\s+\S+",
+        r"\1communitygroup",
+        line,
+    )
+    masked_line = re.sub(
+        r"(?i)(\bauthentication\s+md5\s+)key\s+\d+",
+        r"\1keyid",
+        masked_line,
+    )
     for pattern in _DEDICATED_SECRET_PATTERNS:
-        for match in pattern.finditer(line):
+        for match in pattern.finditer(masked_line):
             value = match.group(1)
             stripped = value.strip("\"'")
             if _REDACTED_SECRET_RE.fullmatch(value):
+                if _trailing_violation(masked_line, match.end(1)):
+                    return True
                 continue
             if not stripped or stripped.lower() in _SAFE_SECRET_VALUES:
                 continue
             return True
-    for match in _SECRET_LINE_RE.finditer(line):
+    for match in _SECRET_LINE_RE.finditer(masked_line):
         value = match.group("value")
         stripped = value.strip("\"'")
         if _REDACTED_SECRET_RE.fullmatch(value):
-            if _trailing_violation(line, match.end()):
+            if _trailing_violation(masked_line, match.end()):
                 return True
             continue
         # A structural line with no value after a keyword, or a benign flag.
@@ -509,6 +745,53 @@ def _secret_line_violation(line: str) -> bool:
             continue
         return True
     return False
+
+
+def _mask_redacted_xml_secret_attrs(line: str) -> str:
+    def mask_tag(tag_match: re.Match[str]) -> str:
+        tag_text = tag_match.group(0)
+        name_match = re.match(r"<\s*([A-Za-z_][\w:.-]*)", tag_text)
+        if name_match is None:
+            return tag_text
+        tag_local = name_match.group(1).split(":")[-1].lower()
+        tag_is_secret = (
+            is_secret_field_name(tag_local) or tag_local in _XML_SECRET_TAG_NAMES
+        )
+        changed = False
+        has_unredacted_secret_attr = False
+
+        def mask_attr(attr_match: re.Match[str]) -> str:
+            nonlocal changed, has_unredacted_secret_attr
+            attr_name = attr_match.group(1)
+            attr_lower = attr_name.lower()
+            raw_value = attr_match.group(2)
+            value = raw_value[1:-1].strip()
+            attr_is_secret = (
+                is_secret_field_name(attr_lower)
+                or attr_lower in {"license", "licensekey", "license-key", "credential"}
+                or (tag_is_secret and attr_lower in {"value", "val", "data"})
+            )
+            if not attr_is_secret:
+                return attr_match.group(0)
+            if not _REDACTED_SECRET_RE.fullmatch(value):
+                has_unredacted_secret_attr = True
+                return attr_match.group(0)
+            changed = True
+            return ""
+
+        masked = _XML_ATTR_RE.sub(mask_attr, tag_text)
+        if changed:
+            masked = re.sub(r"\s+(/?>)$", r"\1", masked)
+            if tag_is_secret and not has_unredacted_secret_attr:
+                masked = re.sub(
+                    r"^(<\s*)[A-Za-z_][\w:.-]*",
+                    r"\1__TAG__",
+                    masked,
+                    count=1,
+                )
+        return masked
+
+    return _XML_TAG_RE.sub(mask_tag, line)
 
 
 def _has_unbalanced_quotes(line: str) -> bool:
@@ -595,7 +878,7 @@ def audit_text(
                 r"\1[LEAK_REDACTED]",
                 snippet,
             )
-        if category == "unbalanced_quote":
+        if category in {"unbalanced_quote", "unredacted_xml_metadata"}:
             snippet = "[LEAK_REDACTED]"
         if redact_value:
             snippet = snippet.replace(redact_value, "[LEAK_REDACTED]")
@@ -755,8 +1038,23 @@ def audit_text(
                 redact_value=auth_match.group(0),
             )
 
+        # 3d. Raw / unclosed XML metadata and non-placeholder CDATA.
+        has_bad_cdata = any(
+            not PLACEHOLDER_RE.fullmatch(body.strip())
+            for body in _XML_CDATA_LINE_RE.findall(line)
+        )
+        if _XML_METADATA_RE.search(line) or has_bad_cdata:
+            add(
+                line_no,
+                line,
+                "HIGH",
+                "unredacted_xml_metadata",
+                "Unredacted XML metadata or CDATA construct detected",
+            )
+
         # 4. Secret/password/ENC/cipher lines.
-        if _secret_line_violation(line):
+        masked_xml = _mask_redacted_xml_secret_attrs(line)
+        if _secret_line_violation(masked_xml):
             add(
                 line_no,
                 line,

@@ -5,13 +5,16 @@ from __future__ import annotations
 import re
 
 from confcloak.parsers.base import BaseParser, SanitizeContext
-from confcloak.secrets import is_secret_field_name
+from confcloak.schemas import VendorSchema, load_vendor_schema
+from confcloak.secrets import PLACEHOLDER_RE, is_secret_field_name
 
 _F5_MARKER_RE = re.compile(
     r"(?mi)^\s*(?:ltm\s+\w+|sys\s+global-settings|cm\s+device|net\s+(?:self|vlan|route)\b"
     r"|auth\s+user\b|imish\b)|/Common/"
 )
-_F5_PATH_RE = re.compile(r"/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.:%-]+)")
+_F5_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:/-])/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.:%-]+)"
+)
 _TOKEN_RE = re.compile(r'"[^"]*"|\'[^\']*\'|\S+')
 _SIMPLE_TOKEN_RE = re.compile(r'^(?:"[^"]+"|\'[^\']+\'|[A-Za-z0-9_.:/-]+)$')
 
@@ -101,6 +104,35 @@ def _map_secret_token(ctx: SanitizeContext, token: str) -> str:
     return ctx.map_secret(token)
 
 
+_BRACE_SECRET_QUALIFIERS = {
+    "0",
+    "5",
+    "7",
+    "8",
+    "9",
+    "ascii-text",
+    "hex",
+    "cipher",
+    "encrypted",
+    "simple",
+    "irreversible-cipher",
+    "md5",
+    "sha",
+}
+
+
+def _map_secret_rest(ctx: SanitizeContext, rest: str) -> str:
+    match = re.match(
+        r"^(\s*(?:(?:0|5|7|8|9|ascii-text|hex|cipher|encrypted|simple"
+        r"|irreversible-cipher|md5|sha\S*)\s+)*)(.+?)\s*$",
+        rest,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return _map_secret_value(ctx, rest)
+    return match.group(1) + _map_secret_value(ctx, match.group(2))
+
+
 def _map_iface_token(ctx: SanitizeContext, token: str) -> str:
     if not token:
         return token
@@ -136,6 +168,75 @@ def _map_token_list(
             continue
         mapped.append(_map_token(ctx, token, category))
     return " ".join(mapped)
+
+
+def _redact_leading_rest_secret(ctx: SanitizeContext, rest: str) -> str | None:
+    match = re.match(r"^(\s*)(\"[^\"]*\"|'[^']*'|\S+)(.*)$", rest)
+    if not match:
+        return None
+    keyword_token = match.group(2)
+    unquoted = keyword_token
+    if (
+        len(keyword_token) >= 2
+        and keyword_token[0] == keyword_token[-1]
+        and keyword_token[0] in {'"', "'"}
+    ):
+        unquoted = keyword_token[1:-1]
+    if not is_secret_field_name(unquoted):
+        return None
+    tail = match.group(3)
+    tail_match = re.match(r"^(\s+)(.*)$", tail)
+    if tail_match is None or not tail_match.group(2).strip():
+        return rest
+    return (
+        match.group(1)
+        + keyword_token
+        + tail_match.group(1)
+        + _map_secret_rest(ctx, tail_match.group(2))
+    )
+
+
+def _map_schema_statement_value(
+    ctx: SanitizeContext, rest: str, category: str
+) -> str:
+    leading_secret = _redact_leading_rest_secret(ctx, rest)
+    if leading_secret is not None:
+        return leading_secret
+    stripped = rest.strip()
+    if not stripped:
+        return rest
+    unquoted = stripped
+    if (
+        len(stripped) >= 2
+        and stripped[0] == stripped[-1]
+        and stripped[0] in {'"', "'"}
+    ):
+        unquoted = stripped[1:-1]
+    if PLACEHOLDER_RE.fullmatch(unquoted):
+        return rest
+    if category == "DESC":
+        if not ctx.config.redact_comments:
+            return rest
+        return _map_text(ctx, rest, "DESC")
+    if category == "BANNER":
+        if not ctx.config.redact_banners:
+            return rest
+        return _map_text(ctx, rest, "BANNER")
+    if category == "VLAN":
+        if not ctx.config.redact_vlans:
+            return rest
+        return _map_text(ctx, rest, "VLAN")
+    if category == "IFACE":
+        if not ctx.config.redact_interface_names:
+            return rest
+        return _map_iface_token(ctx, stripped)
+    if category == "ASN":
+        if not ctx.config.redact_asns:
+            return rest
+        if re.fullmatch(r"\d+(?:\.\d+)?", unquoted):
+            return ctx.map_asn(unquoted)
+        return rest
+    return _map_text(ctx, rest, category, remember=True)
 
 
 def _map_f5_paths(ctx: SanitizeContext, line: str, object_category: str = "OBJ") -> str:
@@ -331,6 +432,16 @@ class BraceConfigParser(BaseParser):
             lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
             mapped,
         )
+        mapped = re.sub(
+            r"(\b(?:proposal|gateway|vpn|term|ike-gateway|tunnel-group)\s+)(\S+)",
+            lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+            mapped,
+        )
+        mapped = re.sub(
+            r"(\b(?:prefix-list|policy-statement)\s+)(\S+)",
+            lambda m: m.group(1) + _map_token(ctx, m.group(2), "POL"),
+            mapped,
+        )
 
         stack_lower = [item.lower() for item in stack]
         if any("site-to-site" in item for item in stack_lower):
@@ -369,9 +480,11 @@ class BraceConfigParser(BaseParser):
                     category = "OBJ"
                 elif top == "service":
                     category = "SVC"
+                elif top == "vlans":
+                    category = "VLAN"
                 elif top == "zone" or top == "zones":
                     category = "ZONE"
-                elif top in {"rules", "security", "rulebase"} or top.endswith("rules"):
+                elif top == "rules" or top.endswith("rules"):
                     category = "POL"
                 elif top in {"interfaces", "interface"} or top.endswith("interfaces"):
                     category = "IFACE"
@@ -384,7 +497,11 @@ class BraceConfigParser(BaseParser):
         return mapped + brace + after
 
     def _process_f5_statement(
-        self, ctx: SanitizeContext, line: str, stack: list[str]
+        self,
+        ctx: SanitizeContext,
+        line: str,
+        stack: list[str],
+        schema: VendorSchema,
     ) -> str:
         context = " ".join(stack).lower()
         in_irule = "ltm rule" in context
@@ -397,15 +514,27 @@ class BraceConfigParser(BaseParser):
         indent, key, rest = match.group(1), match.group(2), match.group(3) or ""
         lower = key.lower()
         new_rest = rest
-        if lower in {"hostname", "host-name"}:
+        leading_secret = (
+            None
+            if is_secret_field_name(lower)
+            else _redact_leading_rest_secret(ctx, rest)
+        )
+        if leading_secret is not None:
+            new_rest = leading_secret
+        elif lower in {"hostname", "host-name"}:
             new_rest = _map_text(ctx, rest, "HOST", remember=True)
         elif lower in {"domain", "domain-name"}:
             new_rest = _map_text(ctx, rest, "FQDN", remember=True)
         elif lower == "description" or lower == "comment":
             if ctx.config.redact_comments:
                 new_rest = _map_text(ctx, rest, "DESC")
+        elif lower == "community":
+            if rest.strip().startswith("/"):
+                new_rest = rest
+            else:
+                new_rest = _map_secret_rest(ctx, rest)
         elif is_secret_field_name(lower):
-            new_rest = _map_secret_value(ctx, rest)
+            new_rest = _map_secret_rest(ctx, rest)
         elif lower == "name":
             if "auth user" in context:
                 category = "USER"
@@ -416,14 +545,36 @@ class BraceConfigParser(BaseParser):
             else:
                 category = "OBJ"
             new_rest = _map_text(ctx, rest, category, remember=True)
-        elif lower == "vlan" and not rest.strip().startswith("/"):
-            if ctx.config.redact_vlans:
+        elif lower == "vlan":
+            if not rest.strip().startswith("/") and ctx.config.redact_vlans:
                 new_rest = _map_text(ctx, rest, "VLAN", remember=True)
+        else:
+            category = schema.identifier_category(lower)
+            if (
+                category is not None
+                and "{" not in rest
+                and "}" not in rest
+            ):
+                new_rest = _map_schema_statement_value(ctx, rest, category)
         if rest:
             return f"{indent}{key} {new_rest}"
         return f"{indent}{key}"
 
     def _process_nokia_flat(self, ctx: SanitizeContext, line: str) -> str:
+        flat_match = re.match(
+            r"^(\s*)([A-Za-z0-9_.:-]+)(\s+)(.*)$", line
+        )
+        if flat_match and not is_secret_field_name(flat_match.group(2)):
+            leading_secret = _redact_leading_rest_secret(
+                ctx, flat_match.group(4)
+            )
+            if leading_secret is not None:
+                return (
+                    flat_match.group(1)
+                    + flat_match.group(2)
+                    + flat_match.group(3)
+                    + leading_secret
+                )
         token_pattern = r'("[^"]*"|\'[^\']*\'|[^\s;]+)'
 
         def replace_value(pattern: str, category: str) -> None:
@@ -500,7 +651,11 @@ class BraceConfigParser(BaseParser):
         return line
 
     def _process_brace_statement(
-        self, ctx: SanitizeContext, line: str, stack: list[str]
+        self,
+        ctx: SanitizeContext,
+        line: str,
+        stack: list[str],
+        schema: VendorSchema,
     ) -> str:
         if "{" in line or "}" in line:
             return line
@@ -520,8 +675,15 @@ class BraceConfigParser(BaseParser):
         lower = key.lower()
         new_rest = rest
         context = " ".join(stack).lower()
+        leading_secret = (
+            None
+            if is_secret_field_name(lower)
+            else _redact_leading_rest_secret(ctx, rest)
+        )
 
-        if lower in {"host-name", "hostname"}:
+        if leading_secret is not None:
+            new_rest = leading_secret
+        elif lower in {"host-name", "hostname"}:
             new_rest = _map_text(ctx, rest, "HOST", remember=True)
         elif lower in {"domain-name", "domain"}:
             new_rest = _map_text(ctx, rest, "FQDN", remember=True)
@@ -531,8 +693,37 @@ class BraceConfigParser(BaseParser):
         elif lower in {"message", "banner"}:
             if ctx.config.redact_banners:
                 new_rest = _map_text(ctx, rest, "BANNER")
+        elif lower == "community":
+            stripped_rest = rest.strip()
+            if "snmp" in context:
+                new_rest = _map_secret_rest(ctx, rest)
+            elif re.match(r"(?i)^(?:add|remove|delete|replace)\s+", stripped_rest):
+                new_rest = re.sub(
+                    r"^(\s*\S+\s+)(\S+)(.*)$",
+                    lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ") + m.group(3),
+                    rest,
+                    count=1,
+                )
+            else:
+                new_rest = re.sub(
+                    r"^(\s*)(\S+)(.*)$",
+                    lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ") + m.group(3),
+                    rest,
+                    count=1,
+                )
+        elif lower in {"address", "address-set", "address-group"} and (
+            "address-book" in context or "address-set" in context
+        ):
+            new_rest = re.sub(
+                r"^(\s*)(\S+)(.*)$",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ") + m.group(3),
+                rest,
+                count=1,
+            )
+        elif lower == "proposal":
+            new_rest = _map_token_list(ctx, rest, "OBJ", keep_keywords=True)
         elif is_secret_field_name(lower):
-            new_rest = _map_secret_value(ctx, rest)
+            new_rest = _map_secret_rest(ctx, rest)
         elif lower == "name":
             if "vlan" in context:
                 new_rest = _map_text(ctx, rest, "VLAN", remember=True)
@@ -546,6 +737,8 @@ class BraceConfigParser(BaseParser):
             new_rest = _map_token_list(ctx, rest, "OBJ", keep_keywords=True)
         elif lower in {"source", "destination"}:
             new_rest = _map_token_list(ctx, rest, "OBJ", keep_keywords=True)
+        elif lower == "members" and "vlan" in context:
+            new_rest = _map_token_list(ctx, rest, "VLAN", keep_keywords=True)
         elif lower in {"from", "to", "from-zone", "to-zone", "source-zone", "destination-zone"}:
             new_rest = _map_token_list(ctx, rest, "ZONE")
         elif lower in {"application", "service"}:
@@ -561,15 +754,26 @@ class BraceConfigParser(BaseParser):
             ):
                 new_rest = _map_text(ctx, rest, "VLAN", remember=True)
         elif lower in {"interface"}:
-            new_rest = _map_text(ctx, rest, "IFACE", remember=True)
-            if not ctx.config.redact_interface_names:
-                new_rest = rest
+            if ctx.config.redact_interface_names:
+                new_rest = _map_text(ctx, rest, "IFACE", remember=True)
         elif lower in {"port"}:
-            new_rest = _map_text(ctx, rest, "IFACE", remember=True)
-            if not ctx.config.redact_interface_names:
-                new_rest = rest
+            if ctx.config.redact_interface_names:
+                new_rest = _map_text(ctx, rest, "IFACE", remember=True)
         elif lower == "neighbor":
             new_rest = rest
+        else:
+            category = schema.identifier_category(lower)
+            if category is not None:
+                new_rest = _map_schema_statement_value(ctx, rest, category)
+
+        if lower in {"md5", "sha", "sha1", "sha256", "sha384", "sha512"} and re.search(
+            r"(?i)\bkey\s+", new_rest
+        ):
+            new_rest = re.sub(
+                r"(?i)(\bkey\s+)(\"[^\"]*\"|'[^']*'|\S+)",
+                lambda m: m.group(1) + _map_secret_token(ctx, m.group(2)),
+                new_rest,
+            )
 
         if rest:
             return f"{indent}{key} {new_rest}{trailing_semi}"
@@ -587,6 +791,7 @@ class BraceConfigParser(BaseParser):
         if ctx.config.redact_comments:
             text = _redact_block_comments(ctx, text)
         is_f5 = bool(_F5_MARKER_RE.search(text))
+        schema = load_vendor_schema("f5" if is_f5 else "juniper")
         lines = text.splitlines()
         output: list[str] = []
         stack: list[str] = []
@@ -599,26 +804,25 @@ class BraceConfigParser(BaseParser):
 
             if stripped and not stripped.startswith("#") and not stripped.startswith("//"):
                 if is_f5:
-                    if "{" in line:
+                    if not in_irule and "{" in line:
                         line = self._map_f5_header(ctx, line, stack)
                     line = _map_f5_paths(
                         ctx,
                         line,
                         "USER" if "auth user" in self._header_context(stack, line) else "OBJ",
                     )
-                    line = self._process_f5_statement(ctx, line, stack)
+                    if not in_irule:
+                        line = self._process_f5_statement(ctx, line, stack, schema)
                 else:
                     if "{" in line:
                         line = self._map_brace_header(ctx, line, stack)
                     else:
                         if ";" not in line:
                             line = self._process_nokia_flat(ctx, line)
-                        line = self._process_brace_statement(ctx, line, stack)
+                        line = self._process_brace_statement(ctx, line, stack, schema)
+                line = ctx.scrub_quoted_strings(line)
                 line = ctx.replace_known_symbols(line)
                 line = ctx.scrub_inline_tokens(line)
-                line = ctx.scrub_quoted_strings(line)
-                if in_irule:
-                    line = ctx.scrub_quoted_strings(line)
             else:
                 comment_match = re.match(r"^(\s*)(#+|//)([ \t]*)(.*?)\s*$", raw)
                 if (

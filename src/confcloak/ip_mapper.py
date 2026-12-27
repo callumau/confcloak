@@ -10,6 +10,7 @@ from typing import Literal
 from confcloak.crypto import salted_digest
 from confcloak.vault import Vault
 
+_CGNAT_V4 = ipaddress.IPv4Network("100.64.0.0/10")
 _V4_POOL_PRIVATE = ipaddress.IPv4Network("100.64.0.0/10")
 _V4_POOL_PUBLIC = ipaddress.IPv4Network("198.18.0.0/15")
 _V6_POOL_PRIVATE = ipaddress.IPv6Network("fd00::/8")
@@ -124,7 +125,7 @@ def is_synthetic_ipv6(ip: ipaddress.IPv6Address) -> bool:
 
 
 def _is_private_v4(ip: ipaddress.IPv4Address) -> bool:
-    return ip.is_private
+    return ip.is_private or ip in _CGNAT_V4
 
 
 def _is_private_v6(ip: ipaddress.IPv6Address) -> bool:
@@ -256,6 +257,8 @@ class IPMapper:
             if is_special_ipv4(ip):
                 continue
             network = ipaddress.IPv4Network(f"{ip_str}/{prefix}", strict=False)
+            if network.prefixlen == 0 or is_special_ipv4(network.network_address):
+                continue
             self._collected_v4[network.with_prefixlen] = network
 
         for match in _V4_SLASH_MASK_RE.finditer(text):
@@ -270,6 +273,8 @@ class IPMapper:
             if is_special_ipv4(ip):
                 continue
             network = ipaddress.IPv4Network(f"{ip_str}/{prefix}", strict=False)
+            if network.prefixlen == 0 or is_special_ipv4(network.network_address):
+                continue
             self._collected_v4[network.with_prefixlen] = network
 
         for match in _V4_BARE_RE.finditer(text):
@@ -392,11 +397,15 @@ class IPMapper:
         self,
         container: ipaddress.IPv4Network,
         prefixlen: int,
+        *,
+        extra_real: ipaddress.IPv4Network | None = None,
     ) -> ipaddress.IPv4Network:
         if prefixlen < container.prefixlen or prefixlen > 32:
             raise ValueError("Invalid prefix length for allocation")
         existing = self._v4_syn_networks()
         real_networks = self._v4_real_networks()
+        if extra_real is not None:
+            real_networks.append(extra_real)
         count = 1 << (prefixlen - container.prefixlen)
         block_size = 1 << (32 - prefixlen)
         base = int(container.network_address)
@@ -423,7 +432,7 @@ class IPMapper:
             candidate = candidate_for(self.rng.randrange(count))
             if not conflicts(candidate):
                 return candidate
-        for index in range(count):
+        for index in range(min(count, 65536)):
             candidate = candidate_for(index)
             if not conflicts(candidate):
                 return candidate
@@ -441,7 +450,7 @@ class IPMapper:
             if prefixlen > 32:
                 continue
             try:
-                return self._allocate_v4_block(pool, prefixlen)
+                return self._allocate_v4_block(pool, prefixlen, extra_real=network)
             except RuntimeError:
                 continue
         raise RuntimeError("IPv4 synthetic address pools exhausted")
@@ -450,11 +459,15 @@ class IPMapper:
         self,
         container: ipaddress.IPv6Network,
         prefixlen: int,
+        *,
+        extra_real: ipaddress.IPv6Network | None = None,
     ) -> ipaddress.IPv6Network:
         if prefixlen < container.prefixlen or prefixlen > 128:
             raise ValueError("Invalid prefix length for allocation")
         existing = self._v6_syn_networks()
         real_networks = self._v6_real_networks()
+        if extra_real is not None:
+            real_networks.append(extra_real)
         count = 1 << (prefixlen - container.prefixlen)
         block_size = 1 << (128 - prefixlen)
         base = int(container.network_address)
@@ -481,7 +494,7 @@ class IPMapper:
             candidate = candidate_for(self.rng.randrange(count))
             if not conflicts(candidate):
                 return candidate
-        for index in range(count):
+        for index in range(min(count, 65536)):
             candidate = candidate_for(index)
             if not conflicts(candidate):
                 return candidate
@@ -499,7 +512,7 @@ class IPMapper:
             if prefixlen > 128:
                 continue
             try:
-                return self._allocate_v6_block(pool, prefixlen)
+                return self._allocate_v6_block(pool, prefixlen, extra_real=network)
             except RuntimeError:
                 continue
         raise RuntimeError("IPv6 synthetic address pools exhausted")
@@ -550,7 +563,9 @@ class IPMapper:
                 if not syn_network.subnet_of(syn_parent):
                     syn_network = None
             if syn_network is None and network.prefixlen >= syn_parent.prefixlen:
-                syn_network = self._allocate_v4_block(syn_parent, network.prefixlen)
+                syn_network = self._allocate_v4_block(
+                    syn_parent, network.prefixlen, extra_real=network
+                )
 
         if syn_network is None:
             private = _is_private_v4(network.network_address)
@@ -586,7 +601,9 @@ class IPMapper:
                 if not syn_network.subnet_of(syn_parent):
                     syn_network = None
             if syn_network is None and network.prefixlen >= syn_parent.prefixlen:
-                syn_network = self._allocate_v6_block(syn_parent, network.prefixlen)
+                syn_network = self._allocate_v6_block(
+                    syn_parent, network.prefixlen, extra_real=network
+                )
 
         if syn_network is None:
             private = _is_private_v6(network.network_address)
@@ -687,8 +704,21 @@ class IPMapper:
         network = interface.network
         syn_net = self._ensure_v4_network(network)
         offset = int(interface.ip) - int(network.network_address)
-        syn_ip = ipaddress.IPv4Address(int(syn_net.network_address) + offset)
-        result = f"{syn_ip}/{syn_net.prefixlen}"
+        prefix = syn_net.prefixlen
+        if offset >= syn_net.num_addresses:
+            net24 = ipaddress.IPv4Network(f"{interface.ip}/24", strict=False)
+            child_syn = self._ensure_v4_network(net24)
+            child_offset = int(interface.ip) - int(net24.network_address)
+            syn_ip = ipaddress.IPv4Address(
+                int(child_syn.network_address) + child_offset
+            )
+            if child_syn.subnet_of(syn_net):
+                prefix = syn_net.prefixlen
+            else:
+                prefix = child_syn.prefixlen
+        else:
+            syn_ip = ipaddress.IPv4Address(int(syn_net.network_address) + offset)
+        result = f"{syn_ip}/{prefix}"
         self.reverse_cidrs[result] = cidr_str
         self.reverse_ips[str(syn_ip)] = str(interface.ip)
         self.save_to_vault()
@@ -745,8 +775,21 @@ class IPMapper:
         network = interface.network
         syn_net = self._ensure_v6_network(network)
         offset = int(interface.ip) - int(network.network_address)
-        syn_ip = ipaddress.IPv6Address(int(syn_net.network_address) + offset)
-        result = f"{syn_ip}/{syn_net.prefixlen}"
+        prefix = syn_net.prefixlen
+        if offset >= syn_net.num_addresses:
+            net64 = ipaddress.IPv6Network(f"{interface.ip}/64", strict=False)
+            child_syn = self._ensure_v6_network(net64)
+            child_offset = int(interface.ip) - int(net64.network_address)
+            syn_ip = ipaddress.IPv6Address(
+                int(child_syn.network_address) + child_offset
+            )
+            if child_syn.subnet_of(syn_net):
+                prefix = syn_net.prefixlen
+            else:
+                prefix = child_syn.prefixlen
+        else:
+            syn_ip = ipaddress.IPv6Address(int(syn_net.network_address) + offset)
+        result = f"{syn_ip}/{prefix}"
         self.reverse_cidrs[result] = cidr_str
         self.reverse_ips[str(syn_ip)] = str(interface.ip)
         self.save_to_vault()

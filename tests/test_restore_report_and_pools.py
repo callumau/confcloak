@@ -35,7 +35,6 @@ def _new_vault(tmp_path: Path, name: str = "test.vault") -> Vault:
 def _env() -> dict[str, str]:
     return {
         "CONFCLOAK_PASSPHRASE": "test-pass",
-        "CONFCLOAK_TEST_KDF": "1",
         "COLUMNS": "200",
         "NO_COLOR": "1",
     }

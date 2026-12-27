@@ -15,6 +15,7 @@ from confcloak.parsers.generic import GenericParser
 from confcloak.parsers.huawei_comware import HuaweiComwareParser
 from confcloak.parsers.ios_family import IosFamilyParser
 from confcloak.parsers.set_cli import SetCliParser
+from confcloak.secrets import PLACEHOLDER_RE
 from confcloak.vault import Vault
 
 _PARSER_CLASSES: dict[str, type[BaseParser]] = {
@@ -71,14 +72,20 @@ def sanitize_files(
         ip_mapper.collect_from_text(text)
     ip_mapper.finalize_allocations()
 
+    input_literals: set[str] = set()
+    for text in files.values():
+        input_literals.update(PLACEHOLDER_RE.findall(text))
+    vault.reserved_placeholders.update(input_literals)
+
     ctx = SanitizeContext(
         vault=vault,
         ip_mapper=ip_mapper,
         config=config,
         known_symbols={},
+        input_literals=input_literals,
     )
 
-    sanitized: dict[str, str] = {}
+    prepared_files: list[tuple[str, str, BaseParser, str]] = []
     detected_vendors: dict[str, str] = {}
     for filename, text in files.items():
         detect_name = (
@@ -92,6 +99,17 @@ def sanitize_files(
         detected_vendors[filename] = file_vendor
         parser = get_parser(file_vendor)
         prepared = ctx.scrub_pem_blocks(text)
+        prepared_files.append((filename, file_vendor, parser, prepared))
+
+    # Pass 1: harvest symbol definitions across all files without emitting output.
+    ctx.harvest_only = True
+    for _filename, _file_vendor, parser, prepared in prepared_files:
+        parser.sanitize(prepared, ctx)
+
+    # Pass 2: emit sanitized output using the complete symbol table.
+    ctx.harvest_only = False
+    sanitized: dict[str, str] = {}
+    for filename, _file_vendor, parser, prepared in prepared_files:
         sanitized[filename] = parser.sanitize(prepared, ctx)
 
     ip_mapper.save_to_vault()

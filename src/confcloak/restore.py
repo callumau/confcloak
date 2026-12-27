@@ -91,7 +91,11 @@ def _build_replacement_pattern(
             else:
                 parts.append(r"(?<![0-9.])" + escaped + r"(?![0-9.])")
         else:
-            parts.append(r"(?<![A-Za-z0-9_])" + escaped + r"(?![A-Za-z0-9_])")
+            parts.append(
+                r"(?:(?<![A-Za-z0-9_])|(?<=\^C))"
+                + escaped
+                + r"(?![A-Za-z0-9_])"
+            )
 
     for key in sorted(cidr_map, key=len, reverse=True):
         add_exact("cidr", key, cidr_map[key])
@@ -223,6 +227,16 @@ def _restore_line(
     def substitute(match: re.Match[str]) -> str:
         matched = match.group(0)
         replacement = combined.get(matched)
+        if replacement is None and ":" in matched:
+            try:
+                if "/" in matched:
+                    canonical = str(ipaddress.IPv6Interface(matched))
+                else:
+                    canonical = str(ipaddress.IPv6Address(matched))
+            except ValueError:
+                canonical = None
+            if canonical is not None:
+                replacement = combined.get(canonical)
         if replacement is not None:
             state["count"] += 1
             return replacement
@@ -352,14 +366,11 @@ def restore_text(text: str, vault: Vault) -> RestoreResult:
                 {"line": line_no, "token": token, "context": context}
             )
 
-        for placeholder_match in PLACEHOLDER_RE.finditer(restored_body):
+        for placeholder_match in PLACEHOLDER_RE.finditer(body):
             token = placeholder_match.group(0)
             if token.startswith("REDACTED_"):
                 continue
-            if (
-                token in vault.placeholder_index
-                or vault.lookup_placeholder(token) is not None
-            ):
+            if token in combined or token in vault.placeholder_index:
                 continue
             unknown_tokens.add(token)
             unknown_locations.append({"line": line_no, "token": token})

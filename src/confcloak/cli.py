@@ -15,10 +15,7 @@ from rich.table import Table
 from confcloak.ai_context import render_ai_context_markdown
 from confcloak.audit import AuditReport, audit_files
 from confcloak.config import CloakConfig
-from confcloak.crypto import (
-    DEFAULT_KDF_PARAMS,
-    FAST_TEST_KDF_PARAMS,
-)
+from confcloak.crypto import DEFAULT_KDF_PARAMS
 from confcloak.parsers import get_parser, sanitize_files
 from confcloak.restore import RestoreResult, render_restore_report_markdown, restore_text
 from confcloak.vault import (
@@ -72,9 +69,15 @@ _SKIP_SUFFIXES = (".AI_CONTEXT.md", ".restore-report.md")
 def _get_passphrase(confirm: bool = False) -> str:
     """Return the vault passphrase from the environment or an interactive prompt."""
     env_value = os.environ.get("CONFCLOAK_PASSPHRASE")
-    if env_value:
-        return env_value
-    return typer.prompt("Vault passphrase", hide_input=True, confirmation_prompt=confirm)
+    if env_value is not None:
+        value = env_value
+    else:
+        value = typer.prompt(
+            "Vault passphrase", hide_input=True, confirmation_prompt=confirm
+        )
+    if not value:
+        raise _fail("Vault passphrase must not be empty")
+    return value
 
 
 def _fail(message: str, code: int = 1) -> typer.Exit:
@@ -292,12 +295,18 @@ def _collect_input_files(
         try:
             data = path.read_bytes()
         except OSError:
+            console.print(
+                f"[yellow]Warning:[/yellow] skipping unreadable or non-UTF-8 file: {rel}"
+            )
             continue
         if b"\x00" in data:
             continue
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
+            console.print(
+                f"[yellow]Warning:[/yellow] skipping unreadable or non-UTF-8 file: {rel}"
+            )
             continue
         files[str(rel)] = text
         paths[str(rel)] = path
@@ -380,16 +389,11 @@ def init(
     if vault_path.exists() and not force:
         raise _fail(f"Vault already exists: {vault_path} (use --force to overwrite)")
     passphrase = _get_passphrase(confirm=True)
-    kdf_params = (
-        FAST_TEST_KDF_PARAMS
-        if os.environ.get("CONFCLOAK_TEST_KDF") == "1"
-        else DEFAULT_KDF_PARAMS
-    )
     try:
         Vault.create(
             vault_path,
             passphrase,
-            kdf_params=kdf_params,
+            kdf_params=DEFAULT_KDF_PARAMS,
             overwrite=force,
         )
     except VaultError as exc:
@@ -460,6 +464,18 @@ def clean(
     config = _load_config(
         used_config, vault_path, profile, overrides, discover=False
     )
+    if used_config is not None:
+        console.print(f"Loaded config: {used_config}")
+    if not config.strict_audit:
+        console.print(
+            "[yellow]Warning:[/yellow] strict_audit is disabled; output will be "
+            "written even if audit findings exist."
+        )
+    if config.store_secrets_in_vault:
+        console.print(
+            "[yellow]Warning:[/yellow] store_secrets_in_vault is enabled; plaintext "
+            "secrets will be saved in the vault."
+        )
     forbidden: list[tuple[str, Path | None]] = [
         ("vault", vault_path),
         ("input", input_path),
@@ -560,6 +576,8 @@ def clean(
         )
     console.print(table)
 
+    if not report.passed and not config.strict_audit:
+        _print_findings(report)
     if config.strict_audit and not report.passed:
         _print_findings(report)
         console.print("[bold red]Audit failed; sanitized output was NOT written.[/bold red]")
@@ -921,10 +939,12 @@ def vault_rotate_passphrase(
         raise _fail(str(exc)) from exc
 
     new_passphrase = os.environ.get("CONFCLOAK_NEW_PASSPHRASE")
-    if not new_passphrase:
+    if new_passphrase is None:
         new_passphrase = typer.prompt(
             "New vault passphrase", hide_input=True, confirmation_prompt=True
         )
+    if not new_passphrase:
+        raise _fail("Vault passphrase must not be empty")
     try:
         vault.rotate_passphrase(new_passphrase)
     except (VaultError, OSError) as exc:

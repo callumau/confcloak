@@ -1,0 +1,432 @@
+#TMSH-VERSION: 16.1.4
+# AcmeGlobal MEL01 ADC - F5 BIG-IP
+# Change: CHG104821  Owner: netops@acmeglobal.internal
+cm device /Common/MEL01-ADC-F5 {
+    hostname mel01-adc-f5.acmeglobal.internal
+    management-ip 100.64.10.40/24
+    configsync-ip 100.64.10.41
+    base-mac 00:1c:2d:3e:4f:5a
+}
+sys global-settings {
+    hostname MEL01-ADC-F5
+    gui-setup disabled
+    mgmt-dhcp disabled
+    remote-syslog { enabled }
+    console-timeout 600
+    sshd { inactivity-timeout 600 }
+}
+sys management-ip 100.64.10.40/24 {
+}
+sys management-route default {
+    gateway 100.64.10.1
+    description "MEL01 ADC default management route"
+}
+sys ntp {
+    servers { 10.50.20.123 10.50.20.124 }
+    timezone Australia/Melbourne
+}
+sys dns {
+    name-servers { 10.50.20.53 10.50.20.54 }
+    search { acmeglobal.internal }
+}
+sys snmp {
+    agent-addresses { 10.50.20.40 }
+    communities {
+        /Common/MEL01-ADC-SNMP-RO { }
+        /Common/MEL01-ADC-SNMP-RW { }
+    }
+    contact "AcmeGlobal NetOps netops@acmeglobal.internal"
+    location "MEL01 Data Centre Level 5 Rack A20"
+    trap-agents {
+        /Common/MEL01-SIEM-TRAP { }
+    }
+}
+sys snmp community /Common/MEL01-ADC-SNMP-RO {
+    community-name MEL01-ADC-SNMP-RO
+    access read-only
+    source-address 10.50.20.40/32
+    source-address 100.64.10.21/32
+}
+sys snmp community /Common/MEL01-ADC-SNMP-RW {
+    community-name MEL01-ADC-SNMP-RW
+    access read-write
+    source-address 100.64.10.21/32
+}
+sys snmp trap /Common/MEL01-SIEM-TRAP {
+    host 10.50.20.40
+    port 162
+    version 2c
+    community /Common/MEL01-ADC-SNMP-RO
+}
+auth partition /Common/MEL01-ADC-PARTITION {
+    description "AcmeGlobal MEL01 ADC tenant partition"
+}
+auth user /Common/netops-f5 {
+    encrypted-password $6$AcmeGlobalMel01F5NetopsPasswordHash1234567890
+    role admin
+    shell /bin/bash
+    partition-access {
+        all-partitions { role admin }
+    }
+}
+auth user /Common/secops-f5 {
+    encrypted-password $6$AcmeGlobalMel01F5SecopsPasswordHash0987654321
+    role admin
+    shell /bin/bash
+    partition-access {
+        all-partitions { role admin }
+    }
+}
+auth user /Common/backup-f5 {
+    encrypted-password $6$AcmeGlobalMel01F5BackupPasswordHashABCDEFGHIJ
+    role operator
+    shell /bin/bash
+    partition-access {
+        all-partitions { role operator }
+    }
+}
+net vlan /Common/VLAN-MEL01-EXTERNAL {
+    tag 100
+    interfaces { 1.1 }
+    description "MEL01 ADC external VLAN 100"
+}
+net vlan /Common/VLAN-MEL01-INTERNAL {
+    tag 110
+    interfaces { 1.2 }
+    description "MEL01 ADC internal VLAN 110"
+}
+net vlan /Common/VLAN-MEL01-SERVERS {
+    tag 120
+    interfaces { 1.3 }
+    description "MEL01 ADC server VLAN 120"
+}
+net vlan /Common/VLAN-MEL01-MGMT {
+    tag 130
+    interfaces { 1.4 }
+    description "MEL01 ADC management VLAN 130"
+}
+net self /Common/self-100.64.10.40 {
+    address 100.64.10.40/24
+    vlan /Common/VLAN-MEL01-MGMT
+    allow-service { default tcp:22 udp:161 }
+    description "MEL01 ADC management self IP"
+}
+net self /Common/self-10.50.30.100 {
+    address 10.50.30.100/24
+    vlan /Common/VLAN-MEL01-EXTERNAL
+    allow-service { default tcp:443 tcp:8443 }
+    description "MEL01 ADC external self IP"
+}
+net self /Common/self-10.50.30.101 {
+    address 10.50.30.101/24
+    vlan /Common/VLAN-MEL01-SERVERS
+    allow-service { default }
+    description "MEL01 ADC internal self IP"
+}
+net self /Common/self-10.50.10.100 {
+    address 10.50.10.100/24
+    vlan /Common/VLAN-MEL01-INTERNAL
+    allow-service { default }
+    description "MEL01 ADC user-side self IP"
+}
+net route /Common/route-MEL01-DEFAULT {
+    network default
+    gw 10.50.10.1
+    mtu 1500
+    description "MEL01 ADC default route to FGT"
+}
+net route /Common/route-MEL01-DC {
+    network 10.50.20.0/24
+    gw 10.50.30.1
+    description "MEL01 ADC route to datacenter via core"
+}
+net route /Common/route-SYD02-LAN {
+    network 10.50.30.0/24
+    gw 10.50.10.1
+    description "MEL01 ADC route to SYD02 branch LAN"
+}
+net route /Common/route-MGMT {
+    network 100.64.10.0/24
+    gw 100.64.10.1
+    description "MEL01 ADC management route"
+}
+net route /Common/route-PARTNER {
+    network 10.50.40.0/24
+    gw 10.50.10.1
+    description "MEL01 ADC partner extranet route"
+}
+net route-domain /Common/rd-MEL01-ADC {
+    id 10
+    vlans { /Common/VLAN-MEL01-EXTERNAL /Common/VLAN-MEL01-INTERNAL /Common/VLAN-MEL01-SERVERS }
+}
+ltm node /Common/MEL01-NODE-WEB-01 {
+    address 10.50.30.51
+    session-status enabled
+    description "MEL01 web application node 01"
+}
+ltm node /Common/MEL01-NODE-WEB-02 {
+    address 10.50.30.52
+    session-status enabled
+    description "MEL01 web application node 02"
+}
+ltm node /Common/MEL01-NODE-API-01 {
+    address 10.50.30.53
+    session-status enabled
+    description "MEL01 API node 01"
+}
+ltm node /Common/MEL01-NODE-API-02 {
+    address 10.50.30.54
+    session-status enabled
+    description "MEL01 API node 02"
+}
+ltm node /Common/MEL01-NODE-PORTAL-01 {
+    address 10.50.30.55
+    session-status enabled
+    description "MEL01 portal node 01"
+}
+ltm node /Common/MEL01-NODE-PORTAL-02 {
+    address 10.50.30.56
+    session-status enabled
+    description "MEL01 portal node 02"
+}
+ltm node /Common/MEL01-NODE-AUTH-01 {
+    address 10.50.30.57
+    session-status enabled
+    description "MEL01 auth service node 01"
+}
+ltm node /Common/MEL01-NODE-AUTH-02 {
+    address 10.50.30.58
+    session-status enabled
+    description "MEL01 auth service node 02"
+}
+ltm node /Common/MEL01-NODE-REPORT-01 {
+    address 10.50.30.59
+    session-status enabled
+    description "MEL01 reporting node 01"
+}
+ltm node /Common/MEL01-NODE-REPORT-02 {
+    address 10.50.30.60
+    session-status enabled
+    description "MEL01 reporting node 02"
+}
+ltm node /Common/MEL01-NODE-BACKUP-01 {
+    address 10.50.20.50
+    session-status enabled
+    description "MEL01 backup node 01"
+}
+ltm node /Common/MEL01-NODE-SIEM-01 {
+    address 10.50.20.40
+    session-status enabled
+    description "MEL01 SIEM collector node"
+}
+ltm pool /Common/POOL-MEL01-WEB {
+    members {
+        /Common/MEL01-NODE-WEB-01:443 { address 10.50.30.51 }
+        /Common/MEL01-NODE-WEB-02:443 { address 10.50.30.52 }
+    }
+    monitors { /Common/https }
+    load-balancing-mode least-connections-member
+    description "MEL01 web application pool"
+}
+ltm pool /Common/POOL-MEL01-API {
+    members {
+        /Common/MEL01-NODE-API-01:8443 { address 10.50.30.53 }
+        /Common/MEL01-NODE-API-02:8443 { address 10.50.30.54 }
+    }
+    monitors { /Common/https }
+    load-balancing-mode round-robin
+    description "MEL01 API gateway pool"
+}
+ltm pool /Common/POOL-MEL01-PORTAL {
+    members {
+        /Common/MEL01-NODE-PORTAL-01:443 { address 10.50.30.55 }
+        /Common/MEL01-NODE-PORTAL-02:443 { address 10.50.30.56 }
+    }
+    monitors { /Common/https }
+    description "MEL01 customer portal pool"
+}
+ltm pool /Common/POOL-MEL01-AUTH {
+    members {
+        /Common/MEL01-NODE-AUTH-01:443 { address 10.50.30.57 }
+        /Common/MEL01-NODE-AUTH-02:443 { address 10.50.30.58 }
+    }
+    monitors { /Common/https }
+    description "MEL01 authentication pool"
+}
+ltm pool /Common/POOL-MEL01-REPORT {
+    members {
+        /Common/MEL01-NODE-REPORT-01:443 { address 10.50.30.59 }
+        /Common/MEL01-NODE-REPORT-02:443 { address 10.50.30.60 }
+    }
+    monitors { /Common/https }
+    description "MEL01 reporting pool"
+}
+ltm pool /Common/POOL-MEL01-BACKUP {
+    members {
+        /Common/MEL01-NODE-BACKUP-01:10022 { address 10.50.20.50 }
+    }
+    monitors { /Common/tcp }
+    description "MEL01 backup transport pool"
+}
+ltm snatpool /Common/SNATPOOL-MEL01-WEB {
+    members { 203.0.113.3 203.0.113.4 }
+    description "MEL01 outbound web SNAT pool"
+}
+ltm snatpool /Common/SNATPOOL-MEL01-API {
+    members { 203.0.113.5 203.0.113.6 }
+    description "MEL01 outbound API SNAT pool"
+}
+ltm virtual /Common/VS-MEL01-WEB-HTTPS {
+    destination /Common/203.0.113.5:443
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-WEB
+    profiles {
+        /Common/http { }
+        /Common/tcp { }
+        /Common/clientssl { context clientside }
+        /Common/serverssl { context serverside }
+    }
+    source-address-translation {
+        type snat
+        pool /Common/SNATPOOL-MEL01-WEB
+    }
+    rules { /Common/IRULE-MEL01-HTTP-REWRITE /Common/IRULE-MEL01-SECURITY-HEADERS }
+    description "MEL01 public web HTTPS virtual server - webops@acmeglobal.internal CHG104821"
+    destination-address 203.0.113.5
+    source-address 0.0.0.0/0
+}
+ltm virtual /Common/VS-MEL01-API-HTTPS {
+    destination /Common/203.0.113.6:8443
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-API
+    profiles {
+        /Common/http { }
+        /Common/tcp { }
+        /Common/clientssl { context clientside }
+    }
+    source-address-translation {
+        type snat
+        pool /Common/SNATPOOL-MEL01-API
+    }
+    rules { /Common/IRULE-MEL01-HTTP-REWRITE /Common/IRULE-MEL01-SECURITY-HEADERS }
+    description "MEL01 API HTTPS virtual server - apiteam@acmeglobal.internal CHG104822"
+}
+ltm virtual /Common/VS-MEL01-PORTAL-HTTPS {
+    destination /Common/10.50.30.100:443
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-PORTAL
+    profiles {
+        /Common/http { }
+        /Common/tcp { }
+        /Common/clientssl { context clientside }
+    }
+    rules { /Common/IRULE-MEL01-HTTP-REWRITE }
+    description "MEL01 internal portal HTTPS virtual server"
+}
+ltm virtual /Common/VS-MEL01-AUTH-HTTPS {
+    destination /Common/10.50.30.101:443
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-AUTH
+    profiles {
+        /Common/http { }
+        /Common/tcp { }
+        /Common/clientssl { context clientside }
+    }
+    rules { /Common/IRULE-MEL01-SECURITY-HEADERS }
+    description "MEL01 authentication service virtual server"
+}
+ltm virtual /Common/VS-MEL01-REPORT-HTTPS {
+    destination /Common/10.50.10.100:443
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-REPORT
+    profiles {
+        /Common/http { }
+        /Common/tcp { }
+        /Common/clientssl { context clientside }
+    }
+    rules { /Common/IRULE-MEL01-HTTP-REWRITE /Common/IRULE-MEL01-SECURITY-HEADERS }
+    description "MEL01 reporting HTTPS virtual server"
+}
+ltm virtual /Common/VS-MEL01-BACKUP-TCP {
+    destination /Common/10.50.10.100:10022
+    mask 255.255.255.255
+    ip-protocol tcp
+    pool /Common/POOL-MEL01-BACKUP
+    profiles {
+        /Common/tcp { }
+    }
+    description "MEL01 backup transport virtual server"
+}
+ltm rule /Common/IRULE-MEL01-HTTP-REWRITE {
+    # AcmeGlobal MEL01 HTTP redirect and header normalization iRule
+    # Owner: webops@acmeglobal.internal Change: CHG104821
+    when CLIENT_ACCEPTED {
+        # Log the client source for MEL01 visibility
+        set client_ip [IP::client_addr]
+        if { [TCP::local_port] == 80 } {
+            HTTP::redirect "https://portal.acmeglobal.internal/login"
+        }
+    }
+    when HTTP_REQUEST {
+        # Enforce canonical host header for AcmeGlobal
+        if { [HTTP::host] eq "portal.acmeglobal.internal" } {
+            HTTP::header replace Host "portal.acmeglobal.internal"
+        }
+        # Remove internal debug headers before forwarding to backend
+        HTTP::header remove X-Internal-Debug
+        HTTP::header insert X-Forwarded-Host "portal.acmeglobal.internal"
+        HTTP::header insert X-Acme-Site "MEL01"
+        if { [HTTP::uri] starts_with "/legacy" } {
+            HTTP::redirect "https://portal.acmeglobal.internal/new"
+        }
+        pool /Common/POOL-MEL01-WEB
+    }
+    when HTTP_RESPONSE {
+        # Add security headers to responses
+        HTTP::header insert Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        HTTP::header insert X-Content-Type-Options "nosniff"
+        HTTP::header insert X-Frame-Options "DENY"
+        HTTP::header insert Server "AcmeGlobal-MEL01-ADC"
+    }
+}
+ltm rule /Common/IRULE-MEL01-SECURITY-HEADERS {
+    # AcmeGlobal MEL01 security header and access control iRule
+    when HTTP_REQUEST {
+        if { [HTTP::header exists "X-Internal-Debug"] } {
+            HTTP::header remove "X-Internal-Debug"
+        }
+        if { [HTTP::uri] contains "/admin" } {
+            if { not ([IP::addr [IP::client_addr] equals 100.64.10.0/24]) } {
+                reject
+            }
+        }
+        HTTP::header insert X-Acme-Security-Zone "MEL01-ADC"
+    }
+    when HTTP_RESPONSE {
+        HTTP::header insert X-Acme-Site "MEL01"
+        HTTP::header insert Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
+sys syslog {
+    remote-servers {
+        /Common/MEL01-SIEM-SYSLOG {
+            host 10.50.20.40
+            remote-port 514
+            local-ip 100.64.10.40
+        }
+    }
+}
+sys ssh {
+    inactivity-timeout 600
+    max-connections 10
+}
+sys httpd {
+    ssl-port 443
+    auth-name "AcmeGlobal MEL01 ADC"
+    auth-pam-idle-timeout 600
+}

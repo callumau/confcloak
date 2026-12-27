@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import xml.etree.ElementTree as ET
 
-from confcloak.audit import PLACEHOLDER_RE, SAFE_VENDOR_KEYWORDS
+from confcloak.audit import SAFE_VENDOR_KEYWORDS
 from confcloak.ip_mapper import (
     is_special_ipv4,
     is_special_ipv6,
@@ -145,6 +146,37 @@ _ATTR_RE = re.compile(
 _TAG_SCAN_RE = re.compile(r"<\s*(/?)\s*([A-Za-z_][\w:.-]*)[^>]*>")
 
 
+_XML_CDATA_SPLIT_RE = re.compile(r"(<!\[CDATA\[.*?\]\]>)", re.DOTALL)
+
+
+def _strip_xml_metadata(text: str) -> str:
+    """Strip XML declarations, PIs, doctypes, entities and comments outside CDATA."""
+
+    def strip_segment(segment: str) -> str:
+        segment = re.sub(r"<\?.*?\?>", "", segment, flags=re.DOTALL)
+        segment = re.sub(
+            r"<!DOCTYPE(?:[^>\[]|\[[^\]]*\])*>",
+            "",
+            segment,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        segment = re.sub(
+            r"<!ENTITY[^>]*>", "", segment, flags=re.IGNORECASE | re.DOTALL
+        )
+        segment = re.sub(r"<!--.*?-->", "", segment, flags=re.DOTALL)
+        segment = re.sub(r"<\?.*$", "", segment, flags=re.DOTALL | re.IGNORECASE)
+        segment = re.sub(r"<!DOCTYPE.*$", "", segment, flags=re.DOTALL | re.IGNORECASE)
+        segment = re.sub(r"<!ENTITY.*$", "", segment, flags=re.DOTALL | re.IGNORECASE)
+        segment = re.sub(r"<!--.*$", "", segment, flags=re.DOTALL | re.IGNORECASE)
+        return segment
+
+    parts = _XML_CDATA_SPLIT_RE.split(text)
+    return "".join(
+        part if part.startswith("<![CDATA[") else strip_segment(part)
+        for part in parts
+    )
+
+
 def _enclosing_tag(text: str, pos: int) -> str:
     stack: list[str] = []
     for match in _TAG_SCAN_RE.finditer(text, 0, pos):
@@ -161,15 +193,11 @@ def _enclosing_tag(text: str, pos: int) -> str:
     return stack[-1] if stack else ""
 
 
-def _is_placeholder(value: str) -> bool:
-    return PLACEHOLDER_RE.fullmatch(value.strip()) is not None
-
-
 def _is_safe_value(ctx: SanitizeContext, value: str) -> bool:
     stripped = value.strip()
     if not stripped:
         return True
-    if _is_placeholder(stripped):
+    if ctx.is_known_placeholder(stripped):
         return True
     if ctx.is_allowlisted(stripped):
         return True
@@ -201,7 +229,7 @@ def _is_safe_value(ctx: SanitizeContext, value: str) -> bool:
 
 
 def _local_tag(tag: str) -> str:
-    return tag.split(":")[-1].lower()
+    return tag.split("}")[-1].split(":")[-1].lower()
 
 
 def _tag_is_secret(tag: str) -> bool:
@@ -277,30 +305,214 @@ class GenericParser(BaseParser):
 
     name = "generic"
 
+    @staticmethod
+    def _preserve_surrounding_whitespace(raw: str, mapped: str) -> str:
+        leading = raw[: len(raw) - len(raw.lstrip())]
+        trailing = raw[len(raw.rstrip()) :]
+        return f"{leading}{mapped}{trailing}"
+
+    def _sanitize_xml_text(
+        self, raw: str, tag: str, ctx: SanitizeContext
+    ) -> str:
+        stripped = raw.strip()
+        if not stripped:
+            return raw
+        if ctx.is_known_placeholder(stripped):
+            return raw
+        local = _local_tag(tag)
+        category = _TAG_CATEGORIES.get(local)
+        is_secret = (
+            is_secret_field_name(local)
+            or local in _XML_SECRET_TAGS
+            or category == "SECRET"
+        )
+        skip_inline = False
+        if is_secret:
+            mapped = ctx.map_secret(stripped)
+        else:
+            if category == "DESC":
+                if ctx.config.redact_comments:
+                    mapped = ctx.map_entity("DESC", stripped, remember=False)
+                else:
+                    mapped = stripped
+            elif category == "BANNER":
+                if ctx.config.redact_banners:
+                    mapped = ctx.map_entity("BANNER", stripped, remember=False)
+                else:
+                    mapped = stripped
+            elif category is not None:
+                mapped = ctx.map_entity(
+                    category,
+                    stripped,
+                    remember=category not in {"DESC", "BANNER"},
+                )
+            elif _looks_like_ip_or_cidr(stripped):
+                mapped = ctx.ip_mapper.scrub_ips_in_text(stripped)
+                skip_inline = True
+            elif _is_safe_value(ctx, stripped):
+                mapped = stripped
+            else:
+                mapped = ctx.map_entity("DESC", stripped, remember=False)
+            if not skip_inline:
+                mapped = ctx.replace_known_symbols(mapped)
+                mapped = ctx.scrub_inline_tokens(mapped)
+        return self._preserve_surrounding_whitespace(raw, mapped)
+
+    def _sanitize_xml_attribute(
+        self, tag: str, attr_name: str, raw: str, ctx: SanitizeContext
+    ) -> str:
+        stripped = raw.strip()
+        if not stripped:
+            return raw
+        if ctx.is_known_placeholder(stripped):
+            return raw
+        category = _attr_category(tag, attr_name)
+        if _tag_is_secret(tag) and attr_name.lower() in {"value", "val", "data"}:
+            category = "SECRET"
+        is_secret = category == "SECRET"
+        skip_inline = False
+        if category is not None:
+            if category == "SECRET":
+                mapped = ctx.map_secret(stripped)
+            elif category == "DESC":
+                if ctx.config.redact_comments:
+                    mapped = ctx.map_entity("DESC", stripped, remember=False)
+                else:
+                    mapped = stripped
+            elif category == "BANNER":
+                if ctx.config.redact_banners:
+                    mapped = ctx.map_entity("BANNER", stripped, remember=False)
+                else:
+                    mapped = stripped
+            elif category == "IFACE":
+                mapped = ctx.map_interface(stripped)
+                if not _is_safe_value(ctx, mapped):
+                    mapped = ctx.map_entity("IFACE", stripped, remember=False)
+            else:
+                mapped = ctx.map_entity(
+                    category,
+                    stripped,
+                    remember=category not in {"DESC", "BANNER"},
+                )
+        elif _looks_like_ip_or_cidr(stripped):
+            mapped = ctx.ip_mapper.scrub_ips_in_text(stripped)
+            skip_inline = True
+        elif _is_safe_value(ctx, stripped):
+            mapped = stripped
+        else:
+            mapped = ctx.map_entity("DESC", stripped, remember=False)
+        if not is_secret and not skip_inline:
+            mapped = ctx.replace_known_symbols(mapped)
+            mapped = ctx.scrub_inline_tokens(mapped)
+        return self._preserve_surrounding_whitespace(raw, mapped)
+
+    def _sanitize_xml_tail(self, raw: str, ctx: SanitizeContext) -> str:
+        if not raw.strip():
+            return raw
+        scrubbed = ctx.replace_known_symbols(raw)
+        scrubbed = ctx.scrub_inline_tokens(scrubbed)
+        return ctx.scrub_quoted_strings(scrubbed, "DESC")
+
+    def _sanitize_xml_element(
+        self, element: ET.Element, ctx: SanitizeContext
+    ) -> None:
+        tag = element.tag if isinstance(element.tag, str) else ""
+        if element.text:
+            element.text = self._sanitize_xml_text(element.text, tag, ctx)
+        for attr_name, attr_value in list(element.attrib.items()):
+            element.attrib[attr_name] = self._sanitize_xml_attribute(
+                tag, attr_name, attr_value, ctx
+            )
+        for child in list(element):
+            self._sanitize_xml_element(child, ctx)
+        if element.tail:
+            element.tail = self._sanitize_xml_tail(element.tail, ctx)
+
+    def _sanitize_xml_structured(
+        self, text: str, ctx: SanitizeContext
+    ) -> str | None:
+        cleaned = _strip_xml_metadata(text)
+        if not cleaned.strip():
+            return cleaned
+        for prefix, uri in re.findall(
+            r'xmlns(?::([A-Za-z_][\w.-]*))?="([^"]+)"', cleaned
+        ):
+            try:
+                ET.register_namespace(prefix or "", uri)
+            except ValueError:
+                pass
+        wrapped = False
+        try:
+            root = ET.fromstring(cleaned)
+        except ET.ParseError:
+            try:
+                root = ET.fromstring(
+                    f"<_confcloak_root>{cleaned}</_confcloak_root>"
+                )
+                wrapped = True
+            except ET.ParseError:
+                return None
+        self._sanitize_xml_element(root, ctx)
+        if wrapped:
+            pieces: list[str] = []
+            if root.text:
+                pieces.append(root.text)
+            for child in root:
+                pieces.append(ET.tostring(child, encoding="unicode"))
+            result = "".join(pieces)
+        else:
+            result = ET.tostring(root, encoding="unicode")
+        if text.endswith("\n") and not result.endswith("\n"):
+            result += "\n"
+        return result
+
     def _sanitize_xml(self, text: str, ctx: SanitizeContext) -> str:
+        structured = self._sanitize_xml_structured(text, ctx)
+        if structured is not None:
+            return structured
+        return self._sanitize_xml_regex(text, ctx)
+
+    def _sanitize_xml_regex(self, text: str, ctx: SanitizeContext) -> str:
         # Remove declarations/doctype/comments/PIs so no unredacted metadata remains.
-        text = re.sub(r"<\?xml[^>]*\?>", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"<\?.*?\?>", "", text, flags=re.DOTALL)
-        text = re.sub(r"<!DOCTYPE[^>]*>", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+        text = _strip_xml_metadata(text)
+
+        def map_cdata_body(
+            body: str, whole_text: str, start: int
+        ) -> str:
+            stripped = body.strip()
+            if not stripped or ctx.is_known_placeholder(stripped):
+                return body
+            tag = _enclosing_tag(whole_text, start)
+            if _tag_is_secret(tag):
+                return ctx.map_secret(stripped)
+            if ctx.config.redact_comments:
+                return ctx.map_entity("DESC", stripped, remember=False)
+            return ctx.scrub_inline_tokens(stripped)
 
         def replace_cdata(match: re.Match[str]) -> str:
             body = match.group(1)
-            stripped = body.strip()
-            if not stripped or _is_placeholder(stripped):
+            mapped = map_cdata_body(body, match.string, match.start())
+            if mapped is body or mapped == body:
                 return match.group(0)
-            tag = _enclosing_tag(match.string, match.start())
-            if _tag_is_secret(tag):
-                mapped = ctx.map_secret(stripped)
-            elif ctx.config.redact_comments:
-                mapped = ctx.map_entity("DESC", stripped, remember=False)
-            else:
-                mapped = ctx.scrub_inline_tokens(stripped)
             return f"<![CDATA[{mapped}]]>"
 
         text = re.sub(
             r"<!\[CDATA\[(.*?)\]\]>",
             replace_cdata,
+            text,
+            flags=re.DOTALL,
+        )
+
+        def replace_unclosed_cdata(match: re.Match[str]) -> str:
+            body = match.group(1)
+            mapped = map_cdata_body(body, match.string, match.start())
+            if mapped is body or mapped == body:
+                return match.group(0)
+            return f"<![CDATA[{mapped}"
+
+        text = re.sub(
+            r"<!\[CDATA\[((?:(?!\]\]>).)*)\Z",
+            replace_unclosed_cdata,
             text,
             flags=re.DOTALL,
         )
@@ -315,7 +527,7 @@ class GenericParser(BaseParser):
             local = _local_tag(tag)
             content = match.group(2)
             stripped = content.strip()
-            if not stripped or _is_placeholder(stripped):
+            if not stripped or ctx.is_known_placeholder(stripped):
                 return match.group(0)
             if is_secret_field_name(local) or local in _XML_SECRET_TAGS:
                 mapped = ctx.map_secret(stripped)
@@ -352,8 +564,14 @@ class GenericParser(BaseParser):
         text = element_re.sub(replace_element, text)
 
         def process_tag(token: str) -> str:
-            if token.startswith(("</", "<!", "<?")):
+            if token.startswith("</"):
                 return token
+            if token.startswith("<![CDATA["):
+                return token
+            if token.startswith(("<!", "<?")):
+                if not token.strip():
+                    return ""
+                return ctx.map_entity("DESC", token, remember=False)
             tag_match = _TAG_OPEN_RE.match(token)
             if not tag_match:
                 return token
@@ -400,7 +618,9 @@ class GenericParser(BaseParser):
             token = _ATTR_RE.sub(replace_attr, token)
             return ctx.scrub_inline_tokens(token)
 
-        tokens = re.split(r"(<[^>]+>)", text)
+        tokens = re.split(
+            r"(<(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>)", text
+        )
         output: list[str] = []
         for token in tokens:
             if not token:

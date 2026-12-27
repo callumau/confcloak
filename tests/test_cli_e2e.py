@@ -26,7 +26,6 @@ runner = CliRunner()
 def _env(**extra: str) -> dict[str, str]:
     values = {
         "CONFCLOAK_PASSPHRASE": "test-vault-pass",
-        "CONFCLOAK_TEST_KDF": "1",
         "COLUMNS": "200",
         "NO_COLOR": "1",
     }
@@ -232,7 +231,7 @@ def test_cli_strict_fail_closed_and_no_strict_override(tmp_path: Path) -> None:
     config.to_json_file(config_path)
 
     source = tmp_path / "device.conf"
-    source.write_text("hostname strict-test\ndescription CUSTOM_1234\n", encoding="utf-8")
+    source.write_text("hostname strict-test\nopaque CUSTOM_1234\n", encoding="utf-8")
     rejected_output = tmp_path / "rejected.conf"
     report_path = tmp_path / "rejected-report.json"
 

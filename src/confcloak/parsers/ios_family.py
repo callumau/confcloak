@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 
-from confcloak.parsers.base import BaseParser, SanitizeContext
-from confcloak.secrets import is_secret_field_name
+from confcloak.parsers.base import BUILTIN_ZONES, BaseParser, SanitizeContext
+from confcloak.schemas import VendorSchema, load_vendor_schema
+from confcloak.secrets import PLACEHOLDER_RE, is_secret_field_name
 
 _VAL = r'(?:"[^"]*"|\'[^\']*\'|\S+)'
 _SECRET_TOKEN_RE = re.compile(r'"[^"]*"|\'[^\']*\'|\S+')
@@ -82,6 +83,15 @@ def _map_text(
     return ctx.map_entity(category, stripped, remember=remember)
 
 
+def _map_iface_token(ctx: SanitizeContext, token: str) -> str:
+    if not token:
+        return token
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}:
+        quote = token[0]
+        return f"{quote}{ctx.map_interface(token[1:-1])}{quote}"
+    return ctx.map_interface(token)
+
+
 def _map_secret_token(ctx: SanitizeContext, token: str) -> str:
     if not token:
         return token
@@ -91,9 +101,94 @@ def _map_secret_token(ctx: SanitizeContext, token: str) -> str:
     return ctx.map_secret(token)
 
 
+_SECRET_VALUE_QUALIFIERS = {
+    "0",
+    "5",
+    "7",
+    "8",
+    "9",
+    "simple",
+    "cipher",
+    "encrypted",
+    "md5",
+    "sha",
+}
+
+
+_NTP_SECRET_QUALIFIERS = {
+    "0",
+    "5",
+    "7",
+    "8",
+    "9",
+    "ascii-text",
+    "hex",
+    "simple",
+    "cipher",
+    "encrypted",
+    "md5",
+    "sha",
+}
+_KEY_STRING_QUALIFIERS = _NTP_SECRET_QUALIFIERS | {"6"}
+
+
+def _is_secret_qualifier(token: str, qualifiers: set[str]) -> bool:
+    lowered = token.lower()
+    return (
+        lowered in qualifiers
+        or re.fullmatch(r"sha\d+", lowered) is not None
+    )
+
+
+def _redact_secret_token_run(
+    ctx: SanitizeContext, text: str, qualifiers: set[str]
+) -> str:
+    def replace_token(match: re.Match[str]) -> str:
+        token = match.group(0)
+        unquoted = token
+        if (
+            len(token) >= 2
+            and token[0] == token[-1]
+            and token[0] in {'"', "'"}
+        ):
+            unquoted = token[1:-1]
+        if PLACEHOLDER_RE.fullmatch(unquoted):
+            return token
+        if _is_secret_qualifier(unquoted, qualifiers):
+            return token
+        if unquoted.startswith("#"):
+            return token
+        return _map_secret_token(ctx, token)
+
+    return _SECRET_TOKEN_RE.sub(replace_token, text)
+
+
+def _redact_ios_ntp_syntax(ctx: SanitizeContext, line: str) -> str:
+    match = re.match(
+        r"^(\s*ntp\s+authentication-key\s+\d+\s+(?:md5|sha\S*)\s+)(.*)$",
+        line,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return line
+    return match.group(1) + _redact_secret_token_run(
+        ctx, match.group(2), _NTP_SECRET_QUALIFIERS
+    )
+
+
 def _redact_secret_tokens(ctx: SanitizeContext, line: str) -> str:
+    # NTP key identifiers and BGP route-map community attributes are not secrets.
+    if re.match(r"^\s*ntp\s+", line, flags=re.IGNORECASE):
+        return line
+    if re.match(r"^\s*(?:set|delete|add|remove)\s+community\b", line, flags=re.IGNORECASE):
+        return line
+    if re.match(r"^\s*(?:ip\s+ospf\s+)?message-digest-key\b", line, flags=re.IGNORECASE):
+        return line
+    if re.search(r"\bkey-string\b", line, flags=re.IGNORECASE):
+        return line
     matches = list(_SECRET_TOKEN_RE.finditer(line))
-    keyword_index: int | None = None
+    replacements: dict[int, str] = {}
+    expecting_value = False
     for index, match in enumerate(matches):
         token = match.group(0)
         if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}:
@@ -101,31 +196,34 @@ def _redact_secret_tokens(ctx: SanitizeContext, line: str) -> str:
         else:
             unquoted = token
         lowered = unquoted.lower()
-        if is_secret_field_name(lowered) or lowered == "enc":
-            keyword_index = index
-            break
-    if keyword_index is None:
-        return line
-
-    replacements: dict[int, str] = {}
-    token_index = 0
-    stopped = False
-    for index in range(keyword_index + 1, len(matches)):
-        token = matches[index].group(0)
-        if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}:
-            unquoted = token[1:-1]
-        else:
-            unquoted = token
-        lower = unquoted.lower()
-        if stopped:
+        if PLACEHOLDER_RE.fullmatch(unquoted):
+            if expecting_value:
+                expecting_value = False
             continue
-        if token_index == 0 and lower in _SECRET_STOP_WORDS:
-            return line
-        if lower in _SECRET_STOP_WORDS:
-            stopped = True
+        if not expecting_value:
+            if is_secret_field_name(lowered) or lowered == "enc":
+                next_lower = ""
+                if index + 1 < len(matches):
+                    next_token = matches[index + 1].group(0)
+                    if (
+                        len(next_token) >= 2
+                        and next_token[0] == next_token[-1]
+                        and next_token[0] in {'"', "'"}
+                    ):
+                        next_token = next_token[1:-1]
+                    next_lower = next_token.lower()
+                if index + 1 >= len(matches) or next_lower in _SECRET_STOP_WORDS:
+                    replacements[index] = _map_secret_token(ctx, token)
+                    continue
+                expecting_value = True
+            continue
+        if lowered in _SECRET_STOP_WORDS:
+            expecting_value = False
+            continue
+        if lowered in _SECRET_VALUE_QUALIFIERS or re.fullmatch(r"sha\d+", lowered):
             continue
         replacements[index] = _map_secret_token(ctx, token)
-        token_index += 1
+        expecting_value = False
     if not replacements:
         return line
 
@@ -139,9 +237,14 @@ def _redact_secret_tokens(ctx: SanitizeContext, line: str) -> str:
     parts.append(line[last:])
     return "".join(parts)
 
-
 def _redact_ios_secret_syntax(ctx: SanitizeContext, line: str) -> str:
+    line = _redact_ios_ntp_syntax(ctx, line)
     if re.match(r"^\s*snmp-server\s+user\b", line, flags=re.IGNORECASE):
+        line = re.sub(
+            r"(?i)^(\s*snmp-server\s+user\s+)(\S+)",
+            lambda m: m.group(1) + _map_token(ctx, m.group(2), "USER"),
+            line,
+        )
         line = re.sub(
             rf"(?i)(\bauth\s+)({_VAL})(\s+)({_VAL})",
             lambda m: (
@@ -163,8 +266,8 @@ def _redact_ios_secret_syntax(ctx: SanitizeContext, line: str) -> str:
             line,
         )
     match = re.match(
-        rf"^(\s*ip\s+ospf\s+message-digest-key\s+\d+\s+md5\s+)"
-        rf"(?:(?:0|7|8|9)\s+)?({_VAL})(.*)$",
+        rf"^(\s*ip\s+ospf\s+message-digest-key\s+\d+\s+md5\s+"
+        rf"(?:(?:0|5|7|8|9)\s+)*)({_VAL})(.*)$",
         line,
         flags=re.IGNORECASE,
     )
@@ -176,7 +279,7 @@ def _redact_ios_secret_syntax(ctx: SanitizeContext, line: str) -> str:
         )
     match = re.match(
         rf"^(\s*standby\s+\S+\s+authentication\s+(?:md5\s+)?"
-        rf"(?:key-string\s+)?)(?:(?:0|7|8|9)\s+)?({_VAL})(.*)$",
+        rf"(?:key-string\s+)?(?:(?:0|5|7|8|9)\s+)*)({_VAL})(.*)$",
         line,
         flags=re.IGNORECASE,
     )
@@ -186,12 +289,201 @@ def _redact_ios_secret_syntax(ctx: SanitizeContext, line: str) -> str:
             + _map_secret_token(ctx, match.group(2))
             + match.group(3)
         )
+    key_string_match = re.search(
+        r"(?i)\bkey-string\b", line
+    )
+    if key_string_match:
+        line = (
+            line[: key_string_match.end()]
+            + _redact_secret_token_run(
+                ctx, line[key_string_match.end() :], _KEY_STRING_QUALIFIERS
+            )
+        )
+    if re.match(r"^\s*snmp-server\s+host\b", line, flags=re.IGNORECASE):
+        line = re.sub(
+            r"(?i)^(\s*snmp-server\s+host\b.*?\bversion\s+3(?:\s+(?:noauth|auth|priv))?\s+)(\S+)",
+            lambda m: m.group(1) + _map_token(ctx, m.group(2), "USER"),
+            line,
+        )
+        line = re.sub(
+            r"(?i)^(\s*snmp-server\s+host\b.*?\bversion\s+(?:1|2c)\s+)(?!community\b)(\S+)",
+            lambda m: m.group(1) + _map_secret_token(ctx, m.group(2)),
+            line,
+        )
     line = re.sub(
-        rf"(?i)(\bkey-string\s+)(?:(?:0|7|8|9|md5|sha\S*)\s+)?({_VAL})",
-        lambda m: m.group(1) + _map_secret_token(ctx, m.group(2)),
+        r"(?i)^(\s*snmp-server\s+group\s+)(\S+)",
+        lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+        line,
+    )
+    line = re.sub(
+        r"(?i)^(\s*snmp-server\s+view\s+)(\S+)",
+        lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
         line,
     )
     return line
+
+
+_SCHEMA_TOKEN_RE = re.compile(
+    r'"[^"\n]*"|\'[^\'\n]*\'|\[|\]|\{|\}|[^\s;]+|;'
+)
+_SCHEMA_STOP_WORDS = _SECRET_STOP_WORDS | {
+    "both",
+    "input",
+    "output",
+    "import",
+    "export",
+    "enable",
+    "disable",
+    "default",
+    "static",
+    "dynamic",
+    "match",
+    "set",
+    "add",
+    "remove",
+    "delete",
+    "name",
+    "address",
+    "port",
+    "protocol",
+    "timeout",
+    "privilege",
+    "level",
+    "role",
+    "view",
+    "group",
+    "acl",
+    "ipv6",
+    "on",
+    "off",
+    "service-type",
+    "access-class",
+    "eq",
+    "range",
+    "then",
+    "else",
+    "generate",
+    "chain",
+    "ring",
+    "pair",
+    "vrf",
+    "interface",
+    "vlan",
+    "zone",
+    "security",
+    "rule",
+    "rules",
+    "application",
+    "any",
+    "all",
+    "none",
+}
+
+
+def _map_schema_value(
+    ctx: SanitizeContext, token: str, category: str
+) -> str:
+    unquoted = token
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}:
+        unquoted = token[1:-1]
+    if category == "DESC":
+        if not ctx.config.redact_comments:
+            return token
+        return _map_text(ctx, token, "DESC", remember=False)
+    if category == "BANNER":
+        if not ctx.config.redact_banners:
+            return token
+        return _map_text(ctx, token, "BANNER", remember=False)
+    if category == "VLAN":
+        if not ctx.config.redact_vlans:
+            return token
+        return _map_token(ctx, token, "VLAN", remember=False)
+    if category == "IFACE":
+        return _map_iface_token(ctx, token)
+    if category == "ASN":
+        if not ctx.config.redact_asns:
+            return token
+        if re.fullmatch(r"\d+(?:\.\d+)?", unquoted):
+            quote = token[0] if unquoted != token else ""
+            return f"{quote}{ctx.map_asn(unquoted)}{quote}"
+        return token
+    return _map_token(ctx, token, category, remember=False)
+
+
+def _apply_schema_identifiers(
+    ctx: SanitizeContext, schema: VendorSchema, line: str
+) -> str:
+    matches = list(_SCHEMA_TOKEN_RE.finditer(line))
+    replacements: dict[int, str] = {}
+    consumed: set[int] = set()
+    for index, match in enumerate(matches):
+        if index in consumed:
+            continue
+        token = match.group(0)
+        if token in {"[", "]", "{", "}", ";"}:
+            continue
+        if len(token) >= 2 and token[0] in {'"', "'"} and token[-1] == token[0]:
+            continue
+        category = schema.identifier_category(token)
+        if category is None:
+            continue
+        next_index = index + 1
+        while (
+            next_index < len(matches)
+            and matches[next_index].group(0) in {"[", "]", "{", "}", ";", ","}
+        ):
+            next_index += 1
+        if next_index >= len(matches):
+            continue
+        next_token = matches[next_index].group(0)
+        next_unquoted = next_token
+        if (
+            len(next_token) >= 2
+            and next_token[0] == next_token[-1]
+            and next_token[0] in {'"', "'"}
+        ):
+            next_unquoted = next_token[1:-1]
+        if next_token != "[" and (
+            next_unquoted.lower() in _SCHEMA_STOP_WORDS
+            or is_secret_field_name(next_unquoted)
+        ):
+            continue
+        if next_token == "[":
+            cursor = next_index + 1
+            while cursor < len(matches) and matches[cursor].group(0) != "]":
+                if cursor not in consumed:
+                    tok = matches[cursor].group(0)
+                    tok_unquoted = tok
+                    if (
+                        len(tok) >= 2
+                        and tok[0] == tok[-1]
+                        and tok[0] in {'"', "'"}
+                    ):
+                        tok_unquoted = tok[1:-1]
+                    if (
+                        tok not in _SCHEMA_STOP_WORDS
+                        and not is_secret_field_name(tok_unquoted)
+                    ):
+                        replacements[cursor] = _map_schema_value(ctx, tok, category)
+                    consumed.add(cursor)
+                cursor += 1
+            consumed.add(next_index)
+            if cursor < len(matches):
+                consumed.add(cursor)
+        elif next_index not in consumed:
+            replacements[next_index] = _map_schema_value(ctx, next_token, category)
+            consumed.add(next_index)
+    if not replacements:
+        return line
+    parts: list[str] = []
+    last = 0
+    for index, match in enumerate(matches):
+        if index in replacements:
+            parts.append(line[last : match.start()])
+            parts.append(replacements[index])
+            last = match.end()
+    parts.append(line[last:])
+    return "".join(parts)
 
 
 class IosFamilyParser(BaseParser):
@@ -216,18 +508,26 @@ class IosFamilyParser(BaseParser):
         if lead.startswith("^") and len(lead) >= 2:
             delimiter = lead[:2]
             after = lead[2:]
+        elif lead.startswith("\x03"):
+            delimiter = "\x03"
+            after = lead[1:]
         else:
             delimiter = lead[:1]
             after = lead[1:]
-        content = after
-        closing = after.find(delimiter)
+        closers = ("^C", "\x03") if delimiter == "^C" else (delimiter,)
+
+        def find_closer(segment: str) -> int:
+            positions = [pos for closer in closers if (pos := segment.find(closer)) != -1]
+            return min(positions) if positions else -1
+
+        closing = find_closer(after)
         next_index = index + 1
         if closing != -1:
             content = after[:closing]
         else:
             pieces = [after]
             while next_index < len(lines):
-                found = lines[next_index].find(delimiter)
+                found = find_closer(lines[next_index])
                 if found != -1:
                     pieces.append(lines[next_index][:found])
                     next_index += 1
@@ -246,8 +546,9 @@ class IosFamilyParser(BaseParser):
         if text.lstrip().startswith("<"):
             from confcloak.parsers.generic import GenericParser
 
-            return GenericParser().sanitize(text, ctx)
+            return GenericParser()._sanitize_xml(text, ctx)
 
+        schema = load_vendor_schema("cisco")
         lines = text.splitlines()
         output: list[str] = []
         in_vlan = False
@@ -268,7 +569,7 @@ class IosFamilyParser(BaseParser):
                 continue
 
             comment_match = re.match(
-                r"^(\s*)(!|#+|//)([ \t]*)(.*?)\s*$", raw
+                r"^(\s*)(!|#+|//|:)([ \t]*)(.*?)\s*$", raw
             )
             if comment_match:
                 in_vlan = False
@@ -289,7 +590,7 @@ class IosFamilyParser(BaseParser):
                 continue
 
             top_level = not raw.startswith((" ", "\t"))
-            if top_level and top_level:
+            if top_level:
                 if re.match(r"^vlan\s+\S+", stripped, flags=re.IGNORECASE):
                     in_vlan = True
                 else:
@@ -304,11 +605,20 @@ class IosFamilyParser(BaseParser):
                 flags=re.IGNORECASE,
             )
             if match:
-                line = (
-                    match.group(1)
-                    + _map_token(ctx, match.group(2), "HOST")
-                    + match.group(3)
-                )
+                host_token = match.group(2)
+                host_unquoted = host_token
+                if (
+                    len(host_token) >= 2
+                    and host_token[0] == host_token[-1]
+                    and host_token[0] in {'"', "'"}
+                ):
+                    host_unquoted = host_token[1:-1]
+                if not is_secret_field_name(host_unquoted):
+                    line = (
+                        match.group(1)
+                        + _map_token(ctx, host_token, "HOST")
+                        + match.group(3)
+                    )
 
             match = re.match(
                 rf"^(\s*(?:(?:set|system)\s+)?"
@@ -318,21 +628,30 @@ class IosFamilyParser(BaseParser):
                 flags=re.IGNORECASE,
             )
             if match:
-                line = (
-                    match.group(1)
-                    + _map_token(ctx, match.group(2), "FQDN")
-                    + match.group(3)
-                )
+                domain_token = match.group(2)
+                domain_unquoted = domain_token
+                if (
+                    len(domain_token) >= 2
+                    and domain_token[0] == domain_token[-1]
+                    and domain_token[0] in {'"', "'"}
+                ):
+                    domain_unquoted = domain_token[1:-1]
+                if not is_secret_field_name(domain_unquoted):
+                    line = (
+                        match.group(1)
+                        + _map_token(ctx, domain_token, "FQDN")
+                        + match.group(3)
+                    )
 
             line = re.sub(
                 rf"(?i)(\b(?:source-interface|update-source|out-interface|in-interface)\s+)"
                 rf"({_VAL})",
-                lambda m: m.group(1) + _map_token(ctx, m.group(2), "IFACE"),
+                lambda m: m.group(1) + _map_iface_token(ctx, m.group(2)),
                 line,
             )
             line = re.sub(
                 rf"(?i)(?<![\w-])(interface\s+)({_VAL})",
-                lambda m: m.group(1) + _map_token(ctx, m.group(2), "IFACE"),
+                lambda m: m.group(1) + _map_iface_token(ctx, m.group(2)),
                 line,
             )
 
@@ -348,11 +667,24 @@ class IosFamilyParser(BaseParser):
             line = re.sub(
                 r"(?i)\bnat\s*\(([^)]+)\)", _map_nat_ifaces, line
             )
+            def _map_route_iface(match: re.Match[str]) -> str:
+                token = match.group(2)
+                unquoted = (
+                    token[1:-1]
+                    if len(token) >= 2
+                    and token[0] == token[-1]
+                    and token[0] in {'"', "'"}
+                    else token
+                )
+                if unquoted.lower() in BUILTIN_ZONES:
+                    mapped = _map_token(ctx, token, "ZONE")
+                else:
+                    mapped = _map_iface_token(ctx, token)
+                return match.group(1) + mapped + match.group(3)
+
             line = re.sub(
                 rf"(?i)(^\s*(?:management-access|route)\s+)({_VAL})(.*)$",
-                lambda m: m.group(1)
-                + _map_token(ctx, m.group(2), "IFACE")
-                + m.group(3),
+                _map_route_iface,
                 line,
             )
 
@@ -674,11 +1006,68 @@ class IosFamilyParser(BaseParser):
                     + _map_text(ctx, match.group(2), "DESC")
                 )
 
+            line = re.sub(
+                rf"(?i)(\b(?:ip\s+access-group|access-group|access-class)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "POL"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\bservice-policy\s+(?:input|output)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "POL"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\bip\s+policy\s+route-map\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "POL"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\bcrypto\s+pki\s+trustpoint\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\bcrypto\s+ikev2\s+(?:keyring|profile|policy)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\bcrypto\s+ipsec\s+(?:transform-set|profile)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\baaa\s+group\s+server\s+(?:tacacs\+|radius)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\baaa-server\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\b(?:tacacs|radius)\s+server\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\b(?:ip\s+route|router\s+ospf\s+\d+)\s+vrf\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "VRF"),
+                line,
+            )
+            line = re.sub(
+                rf"(?i)(\b(?:network-object\s+object|group-object)\s+)({_VAL})",
+                lambda m: m.group(1) + _map_token(ctx, m.group(2), "OBJ"),
+                line,
+            )
+
             line = _redact_ios_secret_syntax(ctx, line)
             line = _redact_secret_tokens(ctx, line)
+            line = _apply_schema_identifiers(ctx, schema, line)
+            line = ctx.scrub_quoted_strings(line)
             line = ctx.replace_known_symbols(line)
             line = ctx.scrub_inline_tokens(line)
-            line = ctx.scrub_quoted_strings(line)
             output.append(line)
             index += 1
 

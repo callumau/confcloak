@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 
+from confcloak.schemas import all_schema_safe_non_secrets, all_schema_secrets
+
 SECRET_KEYWORDS: frozenset[str] = frozenset(
     {
         "password",
@@ -48,7 +50,7 @@ SECRET_KEYWORDS: frozenset[str] = frozenset(
         "md5-key",
         "sha-key",
     }
-)
+) | all_schema_secrets()
 
 SAFE_KEY_LIKE_WORDS: frozenset[str] = frozenset(
     {
@@ -67,9 +69,10 @@ SAFE_KEY_LIKE_WORDS: frozenset[str] = frozenset(
         "bypass",
         "passive",
         "password-policy",
+        "password-complexity",
         "password-expiry",
     }
-)
+) | all_schema_safe_non_secrets()
 
 _SECRET_NAME_RE = re.compile(
     r"(?:^|[-_])(secret|password|passwd|pwd|psk|passphrase|token|apikey|api_key"
@@ -199,6 +202,12 @@ def is_high_entropy_secret(token: str) -> bool:
         return False
     if PLACEHOLDER_RE.fullmatch(token):
         return False
+    if PLACEHOLDER_RE.search(token):
+        residual = PLACEHOLDER_RE.sub("", token)
+        if not any(ch.isalnum() for ch in residual):
+            return False
+        # Evaluate the full token so a placeholder cannot mask an appended
+        # or embedded secret regardless of residual length or character class.
     if token.startswith("/") or "://" in token or "::" in token:
         return False
     if len(set(token)) < 6:

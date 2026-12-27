@@ -10,6 +10,7 @@ from confcloak.parsers.base import (
     BaseParser,
     SanitizeContext,
 )
+from confcloak.schemas import VendorSchema, load_vendor_schema
 from confcloak.secrets import is_secret_field_name
 
 _NON_SECRET_KEYS = {"certificate", "ca"}
@@ -29,7 +30,7 @@ _BANNER_KEYS = {
     "post-login-banner",
 }
 _HOST_KEYS = {"hostname"}
-_VDOM_KEYS = {"vdom"}
+_VDOM_KEYS = {"vdom", "src-vdom", "dst-vdom"}
 _DOMAIN_KEYS = {"domain"}
 _USER_KEYS = {"user", "username", "users", "usrgrp", "groups"}
 _IFACE_KEYS = {"srcintf", "dstintf", "interface", "associated-interface"}
@@ -55,7 +56,6 @@ _SAFE_ENUM_KEYS = {
     "status",
     "nat",
     "logtraffic",
-    "schedule",
     "mode",
     "type",
     "protocol",
@@ -68,12 +68,6 @@ _SAFE_ENUM_KEYS = {
     "auth-algorithm",
     "ip-mode",
     "utm-status",
-    "av-profile",
-    "ips-sensor",
-    "webfilter-profile",
-    "application-list",
-    "ssl-ssh-profile",
-    "profile-protocol-options",
     "inspection-mode",
     "ipsengine-mode",
     "scan-botnet-connections",
@@ -85,10 +79,7 @@ _SAFE_ENUM_KEYS = {
     "tcp-session-without-syn",
     "block-land-attack",
     "policyid",
-    "uuid",
     "set-route",
-    "src-vdom",
-    "dst-vdom",
     "extip",
     "extintf",
     "portforward",
@@ -104,6 +95,22 @@ _SAFE_ENUM_KEYS = {
     "sso",
     "guest",
     "two-factor",
+}
+_UTM_PROFILE_KEYS = {
+    "av-profile",
+    "ips-sensor",
+    "webfilter-profile",
+    "application-list",
+    "ssl-ssh-profile",
+    "profile-protocol-options",
+    "schedule",
+}
+_UTM_PROFILE_DEFAULTS = {
+    "default",
+    "always",
+    "certificate-inspection",
+    "no-inspection",
+    "none",
 }
 _PHYSICAL_IFACE_RE = re.compile(
     r"^(?:port\d+|wan\d*|internal\d*|dmz\d*|mgmt\d*|ha\d*|lan\d*|ssl\w*|"
@@ -174,10 +181,94 @@ def _looks_like_ip(token: str) -> bool:
         return False
 
 
+def _redact_leading_rest_secret(ctx: SanitizeContext, rest: str) -> str | None:
+    match = re.match(r"^(\s*)(\"[^\"]*\"|'[^']*'|\S+)(.*)$", rest)
+    if not match:
+        return None
+    keyword_token = match.group(2)
+    unquoted = keyword_token
+    if (
+        len(keyword_token) >= 2
+        and keyword_token[0] == keyword_token[-1]
+        and keyword_token[0] in {'"', "'"}
+    ):
+        unquoted = keyword_token[1:-1]
+    if not is_secret_field_name(unquoted):
+        return None
+    tail = match.group(3)
+    tail_match = re.match(r"^(\s+)(.*)$", tail)
+    if tail_match is None or not tail_match.group(2).strip():
+        return match.group(1) + _map_secret_token(ctx, keyword_token)
+    return (
+        match.group(1)
+        + keyword_token
+        + tail_match.group(1)
+        + _map_secret_token(ctx, tail_match.group(2))
+    )
+
+
+def _map_schema_rest(
+    ctx: SanitizeContext, raw: str, category: str
+) -> str:
+    leading_secret = _redact_leading_rest_secret(ctx, raw)
+    if leading_secret is not None:
+        return leading_secret
+    if category == "DESC":
+        if not ctx.config.redact_comments:
+            return raw
+        return _map_desc_token(ctx, raw, "DESC")
+    if category == "BANNER":
+        if not ctx.config.redact_banners:
+            return raw
+        return _map_desc_token(ctx, raw, "BANNER")
+    if category == "VLAN":
+        if not ctx.config.redact_vlans:
+            return raw
+        return _map_value_token(ctx, raw, "VLAN")
+    if category == "IFACE":
+        if not ctx.config.redact_interface_names:
+            return raw
+        tokens = _tokenize_values(raw)
+        mapped_tokens: list[str] = []
+        for token in tokens:
+            quoted = len(token) >= 2 and token[0] == '"' and token[-1] == '"'
+            inner = token[1:-1] if quoted else token
+            mapped = ctx.map_interface(inner)
+            mapped_tokens.append(f'"{mapped}"' if quoted else mapped)
+        return " ".join(mapped_tokens)
+    if category == "ASN":
+        if not ctx.config.redact_asns:
+            return raw
+        tokens = _tokenize_values(raw)
+        mapped_tokens = []
+        for token in tokens:
+            quoted = len(token) >= 2 and token[0] == '"' and token[-1] == '"'
+            inner = token[1:-1] if quoted else token
+            if re.fullmatch(r"\d+(?:\.\d+)?", inner):
+                mapped = ctx.map_asn(inner)
+                mapped_tokens.append(f'"{mapped}"' if quoted else mapped)
+            else:
+                mapped_tokens.append(token)
+        return " ".join(mapped_tokens)
+    tokens = _tokenize_values(raw)
+    if not tokens:
+        return raw
+    mapped_tokens = []
+    for token in tokens:
+        quoted = len(token) >= 2 and token[0] == '"' and token[-1] == '"'
+        inner = token[1:-1] if quoted else token
+        mapped = ctx.map_entity(category, inner, remember=False)
+        mapped_tokens.append(f'"{mapped}"' if quoted else mapped)
+    return " ".join(mapped_tokens)
+
+
 class FortiGateParser(BaseParser):
     """Parser for FortiGate FortiOS configuration files."""
 
     name = "fortigate"
+
+    def __init__(self) -> None:
+        self.schema: VendorSchema = load_vendor_schema("fortigate")
 
     def _edit_value(self, ctx: SanitizeContext, section: str, raw: str) -> str:
         token = raw.strip()
@@ -186,6 +277,8 @@ class FortiGateParser(BaseParser):
         if inner.isdigit():
             return token
         sec = section.lower()
+        if "neighbor" in sec and _looks_like_ip(inner):
+            return token
         if "system interface" in sec:
             if _PHYSICAL_IFACE_RE.match(inner):
                 mapped = ctx.map_interface(inner)
@@ -274,8 +367,15 @@ class FortiGateParser(BaseParser):
             mapped_tokens.append(f'"{result}"' if quoted else result)
         return " ".join(mapped_tokens)
 
-    def _process_set(self, ctx: SanitizeContext, raw: str, section: str) -> str:
-        match = re.match(r"^(\s*)set\s+(\S+)(?:\s+(.*))?$", raw)
+    def _process_set(
+        self,
+        ctx: SanitizeContext,
+        raw: str,
+        section: str,
+        *,
+        verb: str = "set",
+    ) -> str:
+        match = re.match(rf"^(\s*){re.escape(verb)}\s+(\S+)(?:\s+(.*))?$", raw)
         if not match:
             return ctx.scrub_inline_tokens(raw)
         indent, key, rest = match.group(1), match.group(2), match.group(3) or ""
@@ -293,6 +393,19 @@ class FortiGateParser(BaseParser):
                 new_rest = _map_secret_token(ctx, rest)
         elif lower_key == "name" and "system snmp community" in section.lower():
             new_rest = _map_secret_token(ctx, rest)
+        elif (leading := _redact_leading_rest_secret(ctx, rest)) is not None:
+            new_rest = leading
+        elif lower_key == "uuid":
+            new_rest = _map_desc_token(ctx, rest, "OBJ")
+        elif lower_key in _UTM_PROFILE_KEYS:
+            token = rest.strip()
+            inner = (
+                token[1:-1]
+                if len(token) >= 2 and token[0] == '"' and token[-1] == '"'
+                else token
+            )
+            if inner.lower() not in _UTM_PROFILE_DEFAULTS:
+                new_rest = _map_value_token(ctx, rest, "OBJ")
         elif lower_key in _DESC_KEYS or lower_key in _BANNER_KEYS:
             is_banner = lower_key in _BANNER_KEYS or "banner" in lower_key
             if is_banner:
@@ -334,12 +447,13 @@ class FortiGateParser(BaseParser):
         elif lower_key in _SAFE_ENUM_KEYS:
             pass
         else:
-            # Unknown values still get universal inline scrubbing below.
-            pass
+            category = self.schema.identifier_category(lower_key)
+            if category is not None:
+                new_rest = _map_schema_rest(ctx, rest, category)
 
         if rest:
-            return f"{indent}set {key} {new_rest}".rstrip()
-        return f"{indent}set {key}"
+            return f"{indent}{verb} {key} {new_rest}".rstrip()
+        return f"{indent}{verb} {key}"
 
     def sanitize(self, text: str, ctx: SanitizeContext) -> str:
         text = ctx.scrub_pem_blocks(text)
@@ -415,9 +529,10 @@ class FortiGateParser(BaseParser):
                 continue
 
             # Multiline quoted cert/key/banner/description blocks.
-            if stripped.startswith("set "):
-                key_match = re.match(r"^\s*set\s+(\S+)", raw)
-                key = key_match.group(1).lower() if key_match else ""
+            if stripped.startswith(("set ", "append ")):
+                key_match = re.match(r"^\s*(set|append)\s+(\S+)", raw)
+                key = key_match.group(2).lower() if key_match else ""
+                verb = key_match.group(1) if key_match else "set"
                 if _quote_count(raw) % 2 == 1:
                     combined = raw
                     index += 1
@@ -450,7 +565,7 @@ class FortiGateParser(BaseParser):
                                 else inner
                             )
                         output.append(
-                            f'{indent}set {key} "{placeholder}"{suffix}'
+                            f'{indent}{verb} {key} "{placeholder}"{suffix}'
                         )
                     else:
                         output.append(ctx.scrub_inline_tokens(combined))
@@ -473,15 +588,17 @@ class FortiGateParser(BaseParser):
                 line = raw
             elif stripped.startswith("set "):
                 line = self._process_set(ctx, raw, section)
+            elif stripped.startswith("append "):
+                line = self._process_set(ctx, raw, section, verb="append")
             elif stripped.startswith("unset "):
                 line = raw
             else:
                 line = raw
 
+            line = ctx.scrub_quoted_strings(line)
             if not stripped.startswith("#"):
                 line = ctx.replace_known_symbols(line)
             line = ctx.scrub_inline_tokens(line)
-            line = ctx.scrub_quoted_strings(line)
             output.append(line)
             index += 1
 

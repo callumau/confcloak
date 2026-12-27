@@ -1,0 +1,170 @@
+{
+  "vendor": "f5",
+  "secrets": [
+    "account-key",
+    "add-on-keys",
+    "aws-access-key",
+    "bind-pw",
+    "c3d-ca-key",
+    "ca-key",
+    "cert-key",
+    "client-jwe-key",
+    "community-name",
+    "cookie-key",
+    "eab-hmac",
+    "encrypt-key",
+    "encrypt-key-encrypted",
+    "idp-signkey",
+    "import-user-defined-key",
+    "key-file",
+    "keytab-file-obj",
+    "metadata-signkey",
+    "my-cert-key-file",
+    "preshared-key-encrypted",
+    "proxy-ca-key",
+    "registration-key",
+    "sign-key",
+    "signer-key",
+    "sp-signkey",
+    "ssl-certkeyfile",
+    "ssl-client-key"
+  ],
+  "safe_non_secrets": [
+    "auth-algorithm",
+    "auth-method",
+    "auth-name",
+    "auth-no-privacy",
+    "auth-pam-dashboard-timeout",
+    "auth-pam-idle-timeout",
+    "auth-pam-validate-ip",
+    "auth-port",
+    "auth-privacy",
+    "auth-protocol",
+    "auth-realm",
+    "auth-service",
+    "auth-trap",
+    "auth-type",
+    "banner",
+    "cert-thumbprint-sha1",
+    "cert-thumbprint-sha256",
+    "certificate-key-size",
+    "client-id",
+    "community-list",
+    "credential-source",
+    "extcommunity",
+    "extended-community",
+    "force-authn",
+    "gui-security-banner",
+    "key-auto-update",
+    "key-exchange",
+    "key-id",
+    "key-length",
+    "key-security-type",
+    "key-server-priority",
+    "key-size",
+    "key-tag",
+    "key-transport-algorithm",
+    "key-type",
+    "key-usage",
+    "key-use",
+    "large-community",
+    "no-auth-no-privacy",
+    "password-memory",
+    "password-policy",
+    "password-prompt",
+    "password-source",
+    "prompt-for-password",
+    "regular-community",
+    "require-device-auth",
+    "save-password",
+    "save-password-method",
+    "save-password-timeout",
+    "send-community",
+    "server-cert-verification",
+    "set-community",
+    "ssl-ciphers",
+    "ssl-ciphersuite",
+    "username-conversion",
+    "username-source",
+    "validate-idp-certificate",
+    "verify-server-certificate",
+    "want-assertion-encrypted",
+    "want-assertion-signed"
+  ],
+  "identifiers": {
+    "HOST": [
+      "device-name",
+      "local-host-name",
+      "smtp-server-host-name",
+      "sp-host"
+    ],
+    "OBJ": [
+      "base-dn",
+      "cookie-name",
+      "device-group",
+      "eab-kid",
+      "group-dn",
+      "search-base-dn",
+      "server-tsig-key",
+      "trust-domain"
+    ],
+    "POL": [
+      "access-list",
+      "packet-filter",
+      "prefix-list",
+      "route-map",
+      "rule-list",
+      "service-policy"
+    ],
+    "VRF": [
+      "route-domain"
+    ],
+    "VDOM": [],
+    "ZONE": [
+      "security-zone"
+    ],
+    "USER": [
+      "admin-name",
+      "administrator-name",
+      "bind-dn",
+      "remote-role",
+      "remote-user",
+      "security-name"
+    ],
+    "SVC": [
+      "port-list"
+    ],
+    "DESC": [
+      "contact",
+      "location",
+      "marketing-name",
+      "sys-contact",
+      "sys-location"
+    ],
+    "BANNER": [
+      "banner-text",
+      "gui-security-banner-text"
+    ],
+    "FQDN": [
+      "dc-fqdn-list",
+      "domain-controller-fqdn",
+      "domain-fqdn",
+      "fqdn",
+      "wideip"
+    ],
+    "ASN": [
+      "as",
+      "local-as",
+      "remote-as"
+    ],
+    "VLAN": [
+      "customer-tag",
+      "from-vlan",
+      "vlan-group",
+      "vlans"
+    ],
+    "IFACE": [
+      "trunk"
+    ]
+  }
+}

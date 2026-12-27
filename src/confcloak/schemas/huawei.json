@@ -1,0 +1,140 @@
+{
+  "vendor": "huawei",
+  "secrets": [
+    "account-key",
+    "activation-code",
+    "authorization-key",
+    "hmac-key",
+    "integrity-key",
+    "license-key",
+    "pass-phrase",
+    "privacy-key",
+    "wep-key"
+  ],
+  "safe_non_secrets": [
+    "accounting-mode",
+    "authentication-mode",
+    "authentication-type",
+    "authorization-mode",
+    "cipher-algorithm",
+    "cipher-list",
+    "cipher-mode",
+    "cipher-policy",
+    "cipher-suite",
+    "cipher-suite-policy",
+    "community-type",
+    "encryption-algorithm",
+    "encryption-mode",
+    "encryption-type",
+    "key-id",
+    "key-index",
+    "key-name",
+    "key-pair",
+    "key-usage",
+    "local-key-pair",
+    "password-aging",
+    "password-alert",
+    "password-change",
+    "password-control",
+    "password-history",
+    "password-length",
+    "password-lockout",
+    "password-min-length",
+    "plain",
+    "public-key",
+    "public-key-code",
+    "rsa-key-pair",
+    "simple"
+  ],
+  "identifiers": {
+    "HOST": [],
+    "OBJ": [
+      "accounting-scheme",
+      "as-path-filter",
+      "authentication-scheme",
+      "authorization-scheme",
+      "community-filter",
+      "extcommunity-filter",
+      "ipv6-prefix",
+      "prefix-list",
+      "qos-profile",
+      "security-profile",
+      "service-set",
+      "ssid-profile",
+      "time-range",
+      "traffic-behavior",
+      "traffic-profile",
+      "user-group",
+      "vap-profile"
+    ],
+    "POL": [
+      "firewall-policy",
+      "nat-policy",
+      "policy-based-route",
+      "traffic-policy"
+    ],
+    "VRF": [
+      "vrf"
+    ],
+    "VDOM": [
+      "vsys"
+    ],
+    "ZONE": [
+      "security-zone"
+    ],
+    "USER": [
+      "ssh-user",
+      "user-name"
+    ],
+    "SVC": [
+      "port-set",
+      "service-group"
+    ],
+    "DESC": [
+      "alias",
+      "note",
+      "remark",
+      "remarks"
+    ],
+    "BANNER": [
+      "motd"
+    ],
+    "FQDN": [
+      "base-dn",
+      "bind-dn",
+      "distinguished-name",
+      "domain-name",
+      "idp-entity-id",
+      "idp-url",
+      "portal-url",
+      "redirect-url",
+      "sso-url"
+    ],
+    "ASN": [
+      "confederation-id",
+      "confederation-sub-as",
+      "fake-as",
+      "local-as"
+    ],
+    "VLAN": [
+      "management-vlan",
+      "pvid",
+      "vlan-id",
+      "vlan-id-list",
+      "vlan-type",
+      "voice-vlan"
+    ],
+    "IFACE": [
+      "egress-interface",
+      "inbound-interface",
+      "ingress-interface",
+      "listen-interface",
+      "outbound-interface",
+      "outgoing-interface",
+      "peer-interface",
+      "server-source",
+      "source-interface",
+      "track-interface"
+    ]
+  }
+}
