@@ -1,4 +1,4 @@
-"""Shared sanitization context, base parser, and vendor detection."""
+"""Shared sanitisation context, base parser, and vendor detection."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""XML configuration sanitizer and universal fallback parser."""
+"""XML configuration sanitiser and universal fallback parser."""
 
 from __future__ import annotations
 

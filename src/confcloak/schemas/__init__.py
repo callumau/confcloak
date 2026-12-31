@@ -1,4 +1,4 @@
-"""Curated data-driven vendor parameter schema catalog."""
+"""Curated data-driven vendor parameter schema catalogue."""
 
 from __future__ import annotations
 

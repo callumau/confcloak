@@ -25,7 +25,7 @@ from confcloak.vault import (
     check_vault_permissions,
 )
 
-app = typer.Typer(name="confcloak", help="Sanitize and round-trip network configuration files.")
+app = typer.Typer(name="confcloak", help="Sanitise and round-trip network configuration files.")
 vault_app = typer.Typer(help="Inspect and manage the encrypted mapping vault.")
 config_app = typer.Typer(help="Create and manage confcloak configuration files.")
 app.add_typer(vault_app, name="vault")
@@ -412,7 +412,7 @@ def init(
 
 @app.command()
 def clean(
-    input_path: Path = typer.Argument(..., help="Config file or directory to sanitize."),
+    input_path: Path = typer.Argument(..., help="Config file or directory to sanitise."),
     output: Path | None = typer.Option(None, "-o", "--output", help="Output file/directory."),
     vault_path: Path = typer.Option(
         Path(DEFAULT_VAULT_FILENAME), "--vault", help="Encrypted vault path."
@@ -427,21 +427,21 @@ def clean(
         False, "--redact-custom-ports", help="Redact non-well-known ports."
     ),
     strict: bool | None = typer.Option(
-        None, "--strict/--no-strict", help="Override strict audit fail-closed behavior."
+        None, "--strict/--no-strict", help="Override strict audit fail-closed behaviour."
     ),
     ai_context: bool = typer.Option(
         True,
         "--ai-context/--no-ai-context",
-        help="Write AI_CONTEXT.md alongside sanitized output.",
+        help="Write AI_CONTEXT.md alongside sanitised output.",
     ),
     preserve_filenames: bool = typer.Option(
         False,
         "--preserve-filenames",
-        help="Keep original input filenames in sanitized output.",
+        help="Keep original input filenames in sanitised output.",
     ),
     report_path: Path | None = typer.Option(None, "--report", help="Write JSON audit report."),
 ) -> None:
-    """Sanitize config files, audit them, and write output only if safe."""
+    """Sanitise config files, audit them, and write output only if safe."""
     if ip_mode is not None and ip_mode not in {"topology", "opaque"}:
         raise _fail("--ip-mode must be 'topology' or 'opaque'")
     if vendor.strip().lower() != "auto":
@@ -580,10 +580,10 @@ def clean(
         _print_findings(report)
     if config.strict_audit and not report.passed:
         _print_findings(report)
-        console.print("[bold red]Audit failed; sanitized output was NOT written.[/bold red]")
+        console.print("[bold red]Audit failed; sanitised output was NOT written.[/bold red]")
         raise typer.Exit(code=1)
 
-    # Persist vault entries before writing any sanitized output so files never
+    # Persist vault entries before writing any sanitised output so files never
     # reference placeholders that are absent from the on-disk vault.
     vault.save()
 
@@ -595,7 +595,7 @@ def clean(
             dest = dest / next(iter(sanitized))
         key = next(iter(sanitized))
         _atomic_write_text(dest, sanitized[key], mode=0o600, base_dir=dest.parent)
-        console.print(f"[green]Wrote sanitized config:[/green] {dest}")
+        console.print(f"[green]Wrote sanitised config:[/green] {dest}")
     else:
         out_dir = effective_output
         if out_dir.is_symlink():
@@ -607,7 +607,7 @@ def clean(
         for rel, text in sanitized.items():
             dest = out_dir / rel
             _atomic_write_text(dest, text, mode=0o600, base_dir=out_dir)
-        console.print(f"[green]Wrote {len(sanitized)} sanitized config(s) to:[/green] {out_dir}")
+        console.print(f"[green]Wrote {len(sanitized)} sanitised config(s) to:[/green] {out_dir}")
 
     if ai_context:
         context_base = ai_context_path.parent if input_path.is_file() else effective_output
@@ -622,7 +622,7 @@ def clean(
 
 @app.command()
 def restore(
-    input_path: Path = typer.Argument(..., help="Sanitized file or directory to restore."),
+    input_path: Path = typer.Argument(..., help="Sanitised file or directory to restore."),
     output: Path | None = typer.Option(None, "-o", "--output", help="Output file/directory."),
     vault_path: Path = typer.Option(
         Path(DEFAULT_VAULT_FILENAME), "--vault", help="Encrypted vault path."
@@ -965,4 +965,4 @@ def vendors() -> None:
 
 @app.callback()
 def main() -> None:
-    """Sanitize and round-trip network configuration files safely."""
+    """Sanitise and round-trip network configuration files safely."""

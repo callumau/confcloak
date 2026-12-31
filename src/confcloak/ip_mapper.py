@@ -233,7 +233,7 @@ class IPMapper:
         }
 
     # ------------------------------------------------------------------
-    # Collection / finalization
+    # Collection / finalisation
     # ------------------------------------------------------------------
     def collect_from_text(self, text: str) -> None:
         for match in _V4_CIDR_RE.finditer(text):

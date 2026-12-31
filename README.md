@@ -1,6 +1,6 @@
 # ConfCloak
 
-Sanitize network configs before sharing them with AI assistants or vendor support, then safely restore reversible placeholders back to production values.
+Sanitise network configs before sharing them with AI assistants or vendor support, then safely restore reversible placeholders back to production values.
 
 ConfCloak combines **20 vendor-aware parsers**, a **local encrypted vault**, and an **independent fail-closed leak audit gate**.
 
@@ -13,7 +13,7 @@ ConfCloak combines **20 vendor-aware parsers**, a **local encrypted vault**, and
 - **Cross-device consistency:** The same IP, hostname, object, or subnet maps to the same synthetic value across an entire folder.
 - **One-way secret stripping:** Passwords, PSKs, hashes, SNMP communities, and PEM blocks become `REDACTED_SECRET_*` and are never stored in the vault by default.
 - **Neutral filenames:** Outputs are written as `FILE_0001.<ext>` by default so customer/site names never leak via filenames, then restored to original filenames on `restore` (`--preserve-filenames` to opt out).
-- **Fail-closed audit gate:** Every sanitized file is independently audited before anything is written. Any leak aborts the run and writes nothing.
+- **Fail-closed audit gate:** Every sanitised file is independently audited before anything is written. Any leak aborts the run and writes nothing.
 - **AI & restore reports:** `clean` writes `AI_CONTEXT.md` to brief your AI on the synthetic pools and token rules; `restore` writes `RESTORE_REPORT.md` listing secrets to re-insert and new AI-proposed IPs requiring IPAM assignment.
 
 ## Quick start
@@ -28,14 +28,14 @@ projects/
 │   ├── .confcloak.vault        # local only (0600) — never upload or commit
 │   ├── .confcloak.json         # local only (0600) — auto-loaded by `clean`
 │   ├── configs/                # raw configs from devices
-│   ├── sanitized/              # safe to upload to AI (AI_CONTEXT.md + FILE_####.*)
-│   ├── ai_modified/            # AI-edited sanitized configs
+│   ├── sanitised/              # safe to upload to AI (AI_CONTEXT.md + FILE_####.*)
+│   ├── ai_modified/            # AI-edited sanitised configs
 │   └── lab_ready/              # restored configs + RESTORE_REPORT.md
 └── contoso-fw-audit/
     ├── .confcloak.vault        # separate vault = zero cross-project correlation
     ├── .confcloak.json
     ├── configs/
-    └── sanitized/
+    └── sanitised/
 ```
 
 ```bash
@@ -44,10 +44,10 @@ uv sync
 # 1. Create an encrypted vault + starter .confcloak.json in the project folder
 uv run confcloak init --dir ./projects/acme-dc-migration --write-config
 
-# 2. Sanitize configs (auto-loads .confcloak.json from the vault folder)
+# 2. Sanitise configs (auto-loads .confcloak.json from the vault folder)
 uv run confcloak clean ./projects/acme-dc-migration/configs \
   --vault ./projects/acme-dc-migration/.confcloak.vault \
-  -o ./projects/acme-dc-migration/sanitized
+  -o ./projects/acme-dc-migration/sanitised
 
 # 3. Restore AI-edited configs (restores original filenames + writes RESTORE_REPORT.md)
 uv run confcloak restore ./projects/acme-dc-migration/ai_modified \
@@ -94,7 +94,7 @@ set comments "Approved by John - CHG00421"   set comments "DESC_0001"           
 
 `clean` auto-discovers `.confcloak.json` next to the vault (override with `--config`). Generate a starter file with `uv run confcloak config init -o .confcloak.json --profile balanced`.
 
-Only fields you want to customize need to be set — everything else inherits from `profile`:
+Only fields you want to customise need to be set — everything else inherits from `profile`:
 
 ```json
 {
@@ -114,7 +114,7 @@ Only fields you want to customize need to be set — everything else inherits fr
 | `redact_interface_names` | `bool` | `false` / `true` | Replace interface names (`port1`, `Gi0/1`) with `IFACE_0001`. |
 | `redact_comments`, `redact_banners`, `redact_asns`, `redact_vlans` | `bool` | `true` | Core redaction toggles. |
 | `strict_audit` | `bool` | `true` | Refuse to write output if the Leak Audit Gate fails. |
-| `fail_on_unknown_strings` | `bool` | `true` | Fail the audit gate on unrecognized quoted strings (vs. warning). |
+| `fail_on_unknown_strings` | `bool` | `true` | Fail the audit gate on unrecognised quoted strings (vs. warning). |
 | `store_secrets_in_vault` | `bool` | `false` | Keep `false` so secrets are one-way stripped and never saved in the vault. |
 | `force_redact_patterns` | `list[str]` | `[]` | Regexes (company, site, ticket IDs) that **must** be redacted or audit fails. |
 | `allowlist_words` | `list[str]` | `[]` | Safe terms exempted from unknown-string findings. |
@@ -131,15 +131,15 @@ Mixed-vendor folders work out of the box: ConfCloak **auto-detects the vendor of
 ## CLI reference
 
 ```bash
-# Initialize vault (and optional .confcloak.json)
+# Initialise vault (and optional .confcloak.json)
 uv run confcloak init --dir ./case-123 --profile balanced --write-config
 
-# Sanitize a file or directory (writes AI_CONTEXT.md unless --no-ai-context)
-uv run confcloak clean ./configs --vault ./case-123/.confcloak.vault -o ./sanitized --report ./audit.json
+# Sanitise a file or directory (writes AI_CONTEXT.md unless --no-ai-context)
+uv run confcloak clean ./configs --vault ./case-123/.confcloak.vault -o ./sanitised --report ./audit.json
 uv run confcloak clean ./configs --vault ./case-123/.confcloak.vault --profile max-sec --ip-mode opaque
 
-# Standalone audit (pass --vault when auditing topology-mode sanitized output)
-uv run confcloak audit ./sanitized --vault ./case-123/.confcloak.vault --report ./audit.json
+# Standalone audit (pass --vault when auditing topology-mode sanitised output)
+uv run confcloak audit ./sanitised --vault ./case-123/.confcloak.vault --report ./audit.json
 
 # Restore reversible placeholders & original filenames (writes RESTORE_REPORT.md unless --no-report)
 uv run confcloak restore ./ai_modified --vault ./case-123/.confcloak.vault -o ./lab_ready
@@ -152,6 +152,6 @@ uv run confcloak vault rotate-passphrase --vault ./case-123/.confcloak.vault
 
 **IPAM safety on `restore`:** Only exact mapped synthetic IPs and placeholders are translated back. Brand-new IPs proposed by AI (e.g., RFC 5737 `192.0.2.0/24` or unmapped synthetic IPs) are **intentionally left untranslated** and listed in `RESTORE_REPORT.md` alongside `REDACTED_SECRET_*` items and any unknown/hallucinated tokens.
 
-## License
+## Licence
 
 [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).

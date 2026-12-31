@@ -4,7 +4,7 @@ A complete walkthrough from raw FortiGate + Huawei configs to AI-assisted design
 
 ## Recommended folder structure (multiple projects)
 
-Keep **one folder and one vault per project** so tokens and synthetic IPs never correlate across unrelated networks or projects. `.confcloak.json` stays right next to `.confcloak.vault` (never inside `configs/` or `sanitized/`) because it often holds sensitive org/site names in `force_redact_patterns`.
+Keep **one folder and one vault per project** so tokens and synthetic IPs never correlate across unrelated networks or projects. `.confcloak.json` stays right next to `.confcloak.vault` (never inside `configs/` or `sanitised/`) because it often holds sensitive org/site names in `force_redact_patterns`.
 
 ```text
 projects/
@@ -15,7 +15,7 @@ projects/
 │   ├── configs/                # raw configs pulled from devices
 │   │   ├── fw01_fortigate.conf
 │   │   └── sw01_huawei.cfg
-│   ├── sanitized/              # SAFE TO SHARE WITH AI
+│   ├── sanitised/              # SAFE TO SHARE WITH AI
 │   │   ├── AI_CONTEXT.md
 │   │   ├── FILE_0001.conf
 │   │   └── FILE_0002.cfg
@@ -31,13 +31,13 @@ projects/
 │   ├── .confcloak.vault
 │   ├── .confcloak.json
 │   ├── configs/
-│   └── sanitized/
+│   └── sanitised/
 │
 └── branch-wan-refresh/         # another project, separate vault
     ├── .confcloak.vault
     ├── .confcloak.json
     ├── configs/
-    └── sanitized/
+    └── sanitised/
 ```
 
 ## Workflow at a glance
@@ -45,7 +45,7 @@ projects/
 ```text
   ./configs/  (fw01_fortigate.conf + sw01_huawei.cfg)
        │
-       ▼  confcloak clean ./configs --vault ./.confcloak.vault -o ./sanitized
+       ▼  confcloak clean ./configs --vault ./.confcloak.vault -o ./sanitised
   ┌────────────────────────────────────────────────────────┐
   │ 1. Global IP Pre-Pass (aligns subnets & next-hops)     │
   │ 2. Vendor-Aware Structural Parsers (20 vendors)        │
@@ -54,7 +54,7 @@ projects/
   └────────────────────────────────────────────────────────┘
        │
        ├──► .confcloak.vault   (LOCAL ONLY — passphrase in password manager)
-       └──► ./sanitized/       (SAFE TO SHARE WITH AI)
+       └──► ./sanitised/       (SAFE TO SHARE WITH AI)
               ├── AI_CONTEXT.md
               ├── FILE_0001.conf
               └── FILE_0002.cfg
@@ -71,7 +71,7 @@ projects/
 
 ---
 
-## 1. Initialize the vault
+## 1. Initialise the vault
 
 Create one vault per engagement and store its passphrase in your password manager:
 
@@ -153,18 +153,18 @@ ip route-static 0.0.0.0 0.0.0.0 10.99.0.1
 
 ---
 
-## 3. Sanitize (`confcloak clean`)
+## 3. Sanitise (`confcloak clean`)
 
 ```bash
 uv run confcloak clean ./configs \
   --vault ./project-dc-migration/.confcloak.vault \
-  -o ./sanitized \
+  -o ./sanitised \
   --report ./audit.json
 ```
 
 ConfCloak aligns subnets and next-hops across both files, runs the fail-closed Leak Audit Gate, and writes neutral filenames (`FILE_0001.conf`, `FILE_0002.cfg`; pass `--preserve-filenames` to keep original names):
 
-### `sanitized/FILE_0001.conf` (FortiGate — safe for AI)
+### `sanitised/FILE_0001.conf` (FortiGate — safe for AI)
 ```text
 #config-version=FG200F-7.4.3-FW-build2573
 config system global
@@ -212,7 +212,7 @@ config router static
 end
 ```
 
-### `sanitized/FILE_0002.cfg` (Huawei — safe for AI)
+### `sanitised/FILE_0002.cfg` (Huawei — safe for AI)
 ```text
 sysname HOST_0002
 vlan 20
@@ -232,9 +232,9 @@ Routing stays completely coherent: `100.72.0.0/16` via `100.88.14.2` points to H
 
 ---
 
-## 4. Feed `./sanitized/` to your AI
+## 4. Feed `./sanitised/` to your AI
 
-Upload `./sanitized/` — including the auto-generated `AI_CONTEXT.md`, which briefs the AI on:
+Upload `./sanitised/` — including the auto-generated `AI_CONTEXT.md`, which briefs the AI on:
 - The active profile and synthetic IP pools (`100.64.0.0/10`, `198.18.0.0/15`, etc.).
 - Keeping existing tokens (`HOST_0001`, `OBJ_0001`, `REDACTED_SECRET_0001`) verbatim.
 - Allocating **brand-new** ranges from RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) instead of guessing unused IPs inside synthetic pools.

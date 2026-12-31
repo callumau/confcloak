@@ -59,7 +59,7 @@ def sanitize_files(
     vendor: str = "auto",
     detection_filenames: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Sanitize a set of configuration files using shared IP and symbol state."""
+    """Sanitise a set of configuration files using shared IP and symbol state."""
     ip_mapper = IPMapper(
         vault,
         mode=config.ip_mode,
@@ -106,7 +106,7 @@ def sanitize_files(
     for _filename, _file_vendor, parser, prepared in prepared_files:
         parser.sanitize(prepared, ctx)
 
-    # Pass 2: emit sanitized output using the complete symbol table.
+    # Pass 2: emit sanitised output using the complete symbol table.
     ctx.harvest_only = False
     sanitized: dict[str, str] = {}
     for filename, _file_vendor, parser, prepared in prepared_files:
