@@ -25,7 +25,13 @@ from confcloak.vault import (
     check_vault_permissions,
 )
 
-app = typer.Typer(name="confcloak", help="Sanitise and round-trip network configuration files.")
+app = typer.Typer(
+    name="confcloak",
+    help=(
+        "Sanitise and round-trip network configuration files safely for AI workflows. "
+        "Typical flow: init -> clean -> restore."
+    ),
+)
 vault_app = typer.Typer(help="Inspect and manage the encrypted mapping vault.")
 config_app = typer.Typer(help="Create and manage confcloak configuration files.")
 app.add_typer(vault_app, name="vault")
@@ -80,8 +86,10 @@ def _get_passphrase(confirm: bool = False) -> str:
     return value
 
 
-def _fail(message: str, code: int = 1) -> typer.Exit:
+def _fail(message: str, code: int = 1, *, hint: str | None = None) -> typer.Exit:
     console.print(f"[red]Error:[/red] {message}")
+    if hint:
+        console.print(f"[dim]Hint:[/dim] {hint}")
     return typer.Exit(code=code)
 
 
@@ -236,6 +244,11 @@ def _load_config(
 
 
 def _open_vault(vault_path: Path) -> Vault:
+    if not vault_path.exists():
+        raise _fail(
+            f"Vault not found: {vault_path}",
+            hint="Run 'confcloak init --write-config' to create a vault, or pass --vault <path>.",
+        )
     passphrase = _get_passphrase()
     try:
         vault = Vault.open(vault_path, passphrase)
@@ -330,8 +343,16 @@ def _print_findings(report: AuditReport) -> None:
     table.add_column("Category")
     table.add_column("Message")
     for finding in report.findings:
+        sev = finding.severity
+        sev_display = (
+            f"[red]{sev}[/red]"
+            if sev.upper() == "ERROR"
+            else f"[yellow]{sev}[/yellow]"
+            if sev.upper() == "WARNING"
+            else sev
+        )
         table.add_row(
-            finding.severity,
+            sev_display,
             finding.file,
             str(finding.line),
             finding.category,
@@ -372,9 +393,11 @@ def _warn_missing_gitignore(directory: Path) -> None:
 @app.command()
 def init(
     directory: Path = typer.Option(Path("."), "--dir", help="Directory for the vault."),
-    profile: str = typer.Option("balanced", "--profile", help="Security profile."),
+    profile: str = typer.Option(
+        "balanced", "--profile", help="Security profile: 'balanced' or 'max-sec'."
+    ),
     write_config: bool = typer.Option(
-        False, "--write-config", help="Also write .confcloak.json."
+        False, "--write-config", help="Also write .confcloak.json with profile defaults."
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite an existing vault."),
 ) -> None:
@@ -382,7 +405,9 @@ def init(
     try:
         config = CloakConfig.from_profile(profile)
     except ValueError as exc:
-        raise _fail(str(exc)) from exc
+        raise _fail(
+            str(exc), hint="Valid profiles are 'balanced' and 'max-sec'."
+        ) from exc
 
     directory.mkdir(parents=True, exist_ok=True)
     vault_path = directory / DEFAULT_VAULT_FILENAME
@@ -408,6 +433,9 @@ def init(
         console.print(f"[green]Wrote config:[/green] {config_path}")
 
     _warn_missing_gitignore(directory)
+    console.print(
+        "[dim]Next:[/dim] run 'confcloak clean ./raw -o ./sanitised' to sanitise configs."
+    )
 
 
 @app.command()
@@ -418,8 +446,12 @@ def clean(
         Path(DEFAULT_VAULT_FILENAME), "--vault", help="Encrypted vault path."
     ),
     config_path: Path | None = typer.Option(None, "--config", help="JSON config path."),
-    profile: str | None = typer.Option(None, "--profile", help="Security profile override."),
-    vendor: str = typer.Option("auto", "--vendor", help="Vendor parser or 'auto'."),
+    profile: str | None = typer.Option(
+        None, "--profile", help="Security profile override: 'balanced' or 'max-sec'."
+    ),
+    vendor: str = typer.Option(
+        "auto", "--vendor", help="Vendor parser name (see 'confcloak vendors') or 'auto'."
+    ),
     ip_mode: str | None = typer.Option(
         None, "--ip-mode", help="IP mapping mode: topology or opaque."
     ),
@@ -448,7 +480,10 @@ def clean(
         try:
             get_parser(vendor)
         except ValueError as exc:
-            raise _fail(str(exc)) from exc
+            raise _fail(
+                str(exc),
+                hint="Run 'confcloak vendors' to list supported vendors, or use '--vendor auto'.",
+            ) from exc
 
     overrides: dict = {}
     if ip_mode is not None:
@@ -567,7 +602,7 @@ def clean(
     for finding in report.findings:
         per_file_findings[finding.file] = per_file_findings.get(finding.file, 0) + 1
     for filename in neutral_files:
-        status = "PASS" if report.passed else "FAIL"
+        status = "[green]PASS[/green]" if report.passed else "[red]FAIL[/red]"
         table.add_row(
             filename,
             detected_vendors.get(filename, vendor),
@@ -581,6 +616,11 @@ def clean(
     if config.strict_audit and not report.passed:
         _print_findings(report)
         console.print("[bold red]Audit failed; sanitised output was NOT written.[/bold red]")
+        console.print(
+            "[dim]Hint:[/dim] Review the findings above, add organisation-specific patterns to "
+            "force_redact_patterns in .confcloak.json if needed, "
+            "or save details with --report audit.json."
+        )
         raise typer.Exit(code=1)
 
     # Persist vault entries before writing any sanitised output so files never
