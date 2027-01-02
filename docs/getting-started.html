@@ -360,6 +360,27 @@ mkdir -p "./projects/$PROJECT"/{configs,sanitised,ai_modified,lab_ready}</code><
         </div>
       </div>
 
+      <h2 id="troubleshooting">Troubleshooting &amp; Common Questions</h2>
+      <ul>
+        <li>
+          <strong><code>Error: Vault not found</code>:</strong>
+          ConfCloak checks for the vault before asking for a passphrase. Run
+          <code>uv run confcloak init --dir "./projects/$PROJECT" --write-config</code> first, or pass the exact path with <code>--vault</code>.
+        </li>
+        <li>
+          <strong><code>Audit failed; sanitised output was NOT written</code>:</strong>
+          The fail-closed audit gate detected a potential leak or an unrecognised quoted string. Check the printed table (or pass <code>--report audit.json</code>), then add safe vendor keywords to <code>allowlist_words</code> or company/site regexes to <code>force_redact_patterns</code> in <code>.confcloak.json</code>.
+        </li>
+        <li>
+          <strong>Wrong vendor auto-detected:</strong>
+          Run <code>uv run confcloak vendors</code> to see all 20 supported parsers, then pass <code>--vendor &lt;name&gt;</code> explicitly.
+        </li>
+        <li>
+          <strong>Why are <code>REDACTED_SECRET_*</code> or new IPs still in <code>lab_ready/</code>?</strong>
+          Secrets are one-way stripped by design, and brand-new AI-proposed IPs are never auto-translated to prevent IPAM collisions. Open <code>RESTORE_REPORT.md</code> for exact line numbers to review before deployment.
+        </li>
+      </ul>
+
       <nav class="page-nav" aria-label="Page navigation">
         <a href="index.html">
           <span class="dir">← Previous</span>
@@ -380,6 +401,7 @@ mkdir -p "./projects/$PROJECT"/{configs,sanitised,ai_modified,lab_ready}</code><
       <a href="#step-3-folders">3. Folder Structure</a>
       <a href="#step-4-init">4. Initialise Vault</a>
       <a href="#step-5-clean-restore">5. Clean &amp; Restore</a>
+      <a href="#troubleshooting">Troubleshooting</a>
     </aside>
   </div>
 

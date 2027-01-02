@@ -153,6 +153,13 @@ uv run confcloak vault rotate-passphrase --vault ./case-123/.confcloak.vault
 
 **IPAM safety on `restore`:** Only exact mapped synthetic IPs and placeholders are translated back. Brand-new IPs proposed by AI (e.g., RFC 5737 `192.0.2.0/24` or unmapped synthetic IPs) are **intentionally left untranslated** and listed in `RESTORE_REPORT.md` alongside `REDACTED_SECRET_*` items and any unknown/hallucinated tokens.
 
+## Troubleshooting
+
+- **`Error: Vault not found`** — Initialise a vault for the project first (`uv run confcloak init --dir ./projects/<name> --write-config`) or pass `--vault <path-to-vault>`.
+- **`Audit failed; sanitised output was NOT written.`** — The fail-closed audit gate blocked a potential leak. Inspect the table output (or save details with `--report ./audit.json`), then add safe vendor terms to `allowlist_words` or organisation-specific patterns to `force_redact_patterns` in `.confcloak.json`.
+- **Vendor auto-detection picked the wrong parser** — Run `uv run confcloak vendors` to see all 20 supported parsers, then pass `--vendor <name>` explicitly.
+- **Restored config still contains `REDACTED_SECRET_*` or synthetic IPs** — This is intentional. Open `RESTORE_REPORT.md` in the output folder for exact line numbers of stripped secrets to re-insert and any brand-new AI-proposed IPs requiring IPAM assignment.
+
 ## Licence
 
 [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).
