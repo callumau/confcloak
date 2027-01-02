@@ -46,6 +46,29 @@ _GENERIC_V4_BARE = (
     r"(?<![A-Za-z0-9.])\d{1,3}(?:\.\d{1,3}){3}"
     r"(?![A-Za-z0-9]|\.\d|/\d)"
 )
+_GENERIC_PLACEHOLDER = (
+    r"(?:(?<![A-Za-z0-9_])|(?<=\^C))"
+    + PLACEHOLDER_RE.pattern
+    + r"(?![A-Za-z0-9_])"
+)
+_FAST_RESTORE_RE = re.compile(
+    "|".join(
+        f"(?:{part})"
+        for part in (
+            _GENERIC_V6_CIDR,
+            _GENERIC_V4_SLASH_MASK,
+            _GENERIC_V4_CIDR,
+            _GENERIC_V6_BARE,
+            _GENERIC_V4_BARE,
+            _GENERIC_PLACEHOLDER,
+        )
+    )
+)
+_DOT_DIGIT_RE = re.compile(r"\.\d")
+_VERSION_PREFIX_RE = re.compile(
+    r"(?i)\b(?:version|ver|firmware|fw|software|release|build|oid|sysdescr)\b"
+    r"[^\n]{0,24}$"
+)
 
 _REASON_MAPPED_SUBNET = (
     "Inside mapped synthetic subnet {syn_net} (real {real_net}) — "
@@ -75,39 +98,49 @@ def _build_replacement_pattern(
     ip_map: dict[str, str],
     token_map: dict[str, str],
 ) -> tuple[re.Pattern[str] | None, dict[str, str]]:
-    parts: list[str] = []
     combined: dict[str, str] = {}
+    extra_parts: list[str] = []
 
-    def add_exact(kind: str, key: str, value: str) -> None:
+    def register(kind: str, key: str, value: str) -> None:
         if key in combined:
             return
         combined[key] = value
+        if _FAST_RESTORE_RE.fullmatch(key):
+            return
         escaped = re.escape(key)
         if kind == "cidr":
-            parts.append(r"(?<![0-9A-Fa-f:.])" + escaped + r"(?![0-9A-Fa-f:/])")
+            extra_parts.append(r"(?<![0-9A-Fa-f:.])" + escaped + r"(?![0-9A-Fa-f:/])")
         elif kind == "ip":
             if ":" in key:
-                parts.append(r"(?<![0-9A-Fa-f:])" + escaped + r"(?![0-9A-Fa-f:])")
+                extra_parts.append(r"(?<![0-9A-Fa-f:])" + escaped + r"(?![0-9A-Fa-f:])")
             else:
-                parts.append(r"(?<![0-9.])" + escaped + r"(?![0-9.])")
+                extra_parts.append(r"(?<![0-9.])" + escaped + r"(?![0-9.])")
         else:
-            parts.append(
+            extra_parts.append(
                 r"(?:(?<![A-Za-z0-9_])|(?<=\^C))"
                 + escaped
                 + r"(?![A-Za-z0-9_])"
             )
 
     for key in sorted(cidr_map, key=len, reverse=True):
-        add_exact("cidr", key, cidr_map[key])
-    parts.extend((_GENERIC_V6_CIDR, _GENERIC_V4_SLASH_MASK, _GENERIC_V4_CIDR))
+        register("cidr", key, cidr_map[key])
     for key in sorted(ip_map, key=len, reverse=True):
-        add_exact("ip", key, ip_map[key])
-    parts.extend((_GENERIC_V6_BARE, _GENERIC_V4_BARE))
+        register("ip", key, ip_map[key])
     for key in sorted(token_map, key=len, reverse=True):
-        add_exact("token", key, token_map[key])
+        register("token", key, token_map[key])
 
-    if not parts:
-        return None, {}
+    if not extra_parts:
+        return _FAST_RESTORE_RE, combined
+
+    parts = [
+        _GENERIC_V6_CIDR,
+        _GENERIC_V4_SLASH_MASK,
+        _GENERIC_V4_CIDR,
+        _GENERIC_V6_BARE,
+        _GENERIC_V4_BARE,
+        _GENERIC_PLACEHOLDER,
+        *extra_parts,
+    ]
     return re.compile("|".join(f"(?:{part})" for part in parts)), combined
 
 
@@ -193,16 +226,9 @@ def _is_version_or_oid(line: str, start: int, end: int) -> bool:
     """Return True if an IPv4-looking token is a version string or OID fragment."""
     if start > 0 and line[start - 1] == ".":
         return True
-    if re.match(r"\.\d", line[end:]):
+    if _DOT_DIGIT_RE.match(line[end:]):
         return True
-    prefix = line[:start]
-    return bool(
-        re.search(
-            r"(?i)\b(?:version|ver|firmware|fw|software|release|build|oid|sysdescr)\b"
-            r"[^\n]{0,24}$",
-            prefix,
-        )
-    )
+    return bool(_VERSION_PREFIX_RE.search(line[:start]))
 
 
 def _mask_prefix_len(mask: str) -> int | None:

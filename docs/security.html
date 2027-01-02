@@ -95,7 +95,7 @@
           </tr>
           <tr>
             <td><strong>Supply Chain &amp; CI</strong></td>
-            <td><code>pyproject.toml</code>, <code>.github/workflows/ci.yml</code>: 4 direct runtime deps hash-pinned in <code>uv.lock</code> &amp; <code>requirements.lock</code>; <code>hatchling==1.27.0</code> pinned; GitHub Actions pinned to full 40-char commit SHAs with <code>permissions: contents: read</code> and <code>persist-credentials: false</code>.</td>
+            <td><code>pyproject.toml</code>, <code>.github/workflows/ci.yml</code>: 4 direct runtime deps (24 total locked packages, 0 known CVEs via <code>pip-audit</code>) hash-pinned in <code>uv.lock</code> &amp; <code>requirements.lock</code>; <code>hatchling==1.27.0</code> pinned; GitHub Actions pinned to full 40-char commit SHAs with <code>permissions: contents: read</code>, <code>persist-credentials: false</code>, and an automated <code>pip-audit</code> CI job.</td>
             <td><span class="badge green">Verified</span></td>
           </tr>
         </tbody>

@@ -21,6 +21,12 @@ _V4_PUBLIC_POOLS = ("198.18.0.0/15", "248.0.0.0/6", "252.0.0.0/7")
 _V6_PRIVATE_POOLS = ("fd00::/8",)
 _V6_PUBLIC_POOLS = ("2001:db8::/32", "3fff::/20")
 
+_V4_ZERO = ipaddress.IPv4Address("0.0.0.0")
+_V4_BROADCAST = ipaddress.IPv4Address("255.255.255.255")
+_V6_ZERO = ipaddress.IPv6Address("::")
+_V6_LOOPBACK = ipaddress.IPv6Address("::1")
+_V6_ULA = ipaddress.IPv6Network("fc00::/7")
+
 _SPECIAL_V4_NETWORKS = (
     ipaddress.IPv4Network("127.0.0.0/8"),
     ipaddress.IPv4Network("224.0.0.0/24"),
@@ -95,23 +101,17 @@ def is_wildcard_mask(ip_str: str) -> bool:
     if value in (0, 0xFFFFFFFF):
         return False
     # Wildcard masks are contiguous 0s followed by contiguous 1s.
-    return is_subnet_mask(str(ipaddress.IPv4Address((~value) & 0xFFFFFFFF)))
+    return (value & (value + 1)) == 0
 
 
 def is_special_ipv4(ip: ipaddress.IPv4Address) -> bool:
-    if ip in (
-        ipaddress.IPv4Address("0.0.0.0"),
-        ipaddress.IPv4Address("255.255.255.255"),
-    ):
+    if ip == _V4_ZERO or ip == _V4_BROADCAST:
         return True
     return any(ip in net for net in _SPECIAL_V4_NETWORKS)
 
 
 def is_special_ipv6(ip: ipaddress.IPv6Address) -> bool:
-    if ip in (
-        ipaddress.IPv6Address("::"),
-        ipaddress.IPv6Address("::1"),
-    ):
+    if ip == _V6_ZERO or ip == _V6_LOOPBACK:
         return True
     return any(ip in net for net in _SPECIAL_V6_NETWORKS)
 
@@ -129,7 +129,7 @@ def _is_private_v4(ip: ipaddress.IPv4Address) -> bool:
 
 
 def _is_private_v6(ip: ipaddress.IPv6Address) -> bool:
-    return ip in ipaddress.IPv6Network("fc00::/7") or ip.is_private
+    return ip in _V6_ULA or ip.is_private
 
 
 def _mask_to_prefix(mask_str: str) -> int | None:
@@ -216,6 +216,27 @@ class IPMapper:
         self._collected_bare_v4: set[ipaddress.IPv4Address] = set()
         self._collected_bare_v6: set[ipaddress.IPv6Address] = set()
 
+        # Pre-parsed caches for O(1)/O(N) topology lookups instead of O(N^2) re-parsing.
+        self._v4_entries: list[tuple[ipaddress.IPv4Network, ipaddress.IPv4Network]] = [
+            (ipaddress.IPv4Network(e["real"]), ipaddress.IPv4Network(e["syn"]))
+            for e in self.ipv4_networks
+        ]
+        self._v4_real_by_str: dict[str, ipaddress.IPv4Network] = {
+            e["real"]: syn for e, (_, syn) in zip(self.ipv4_networks, self._v4_entries, strict=True)
+        }
+        self._v4_syn_list: list[ipaddress.IPv4Network] = [syn for _, syn in self._v4_entries]
+        self._v4_real_cache: dict[str, ipaddress.IPv4Network] | None = None
+
+        self._v6_entries: list[tuple[ipaddress.IPv6Network, ipaddress.IPv6Network]] = [
+            (ipaddress.IPv6Network(e["real"]), ipaddress.IPv6Network(e["syn"]))
+            for e in self.ipv6_networks
+        ]
+        self._v6_real_by_str: dict[str, ipaddress.IPv6Network] = {
+            e["real"]: syn for e, (_, syn) in zip(self.ipv6_networks, self._v6_entries, strict=True)
+        }
+        self._v6_syn_list: list[ipaddress.IPv6Network] = [syn for _, syn in self._v6_entries]
+        self._v6_real_cache: dict[str, ipaddress.IPv6Network] | None = None
+
     def save_to_vault(self) -> None:
         self.vault.ip_state["reverse_ips"] = self.reverse_ips
         self.vault.ip_state["reverse_cidrs"] = self.reverse_cidrs
@@ -236,6 +257,8 @@ class IPMapper:
     # Collection / finalisation
     # ------------------------------------------------------------------
     def collect_from_text(self, text: str) -> None:
+        self._v4_real_cache = None
+        self._v6_real_cache = None
         for match in _V4_CIDR_RE.finditer(text):
             try:
                 network = ipaddress.IPv4Network(match.group(0), strict=False)
@@ -364,34 +387,34 @@ class IPMapper:
         )
 
     def _v4_syn_networks(self) -> list[ipaddress.IPv4Network]:
-        return [ipaddress.IPv4Network(e["syn"]) for e in self.ipv4_networks]
+        return self._v4_syn_list
 
     def _v4_real_networks(self) -> list[ipaddress.IPv4Network]:
-        networks: dict[str, ipaddress.IPv4Network] = {
-            net.with_prefixlen: net for net in self._collected_v4.values()
-        }
-        for entry in self.ipv4_networks:
-            real = ipaddress.IPv4Network(entry["real"])
-            networks[real.with_prefixlen] = real
-        for ip in self._collected_bare_v4:
-            parent = ipaddress.IPv4Network(f"{ip}/24", strict=False)
-            networks[parent.with_prefixlen] = parent
-        return list(networks.values())
+        if self._v4_real_cache is None:
+            networks: dict[str, ipaddress.IPv4Network] = dict(self._collected_v4)
+            for real, _ in self._v4_entries:
+                networks[real.with_prefixlen] = real
+            for ip in self._collected_bare_v4:
+                parent = ipaddress.IPv4Network((int(ip) & 0xFFFFFF00, 24))
+                networks[parent.with_prefixlen] = parent
+            self._v4_real_cache = networks
+        return list(self._v4_real_cache.values())
 
     def _v6_syn_networks(self) -> list[ipaddress.IPv6Network]:
-        return [ipaddress.IPv6Network(e["syn"]) for e in self.ipv6_networks]
+        return self._v6_syn_list
 
     def _v6_real_networks(self) -> list[ipaddress.IPv6Network]:
-        networks: dict[str, ipaddress.IPv6Network] = {
-            net.with_prefixlen: net for net in self._collected_v6.values()
-        }
-        for entry in self.ipv6_networks:
-            real = ipaddress.IPv6Network(entry["real"])
-            networks[real.with_prefixlen] = real
-        for ip in self._collected_bare_v6:
-            parent = ipaddress.IPv6Network(f"{ip}/64", strict=False)
-            networks[parent.with_prefixlen] = parent
-        return list(networks.values())
+        if self._v6_real_cache is None:
+            networks: dict[str, ipaddress.IPv6Network] = dict(self._collected_v6)
+            for real, _ in self._v6_entries:
+                networks[real.with_prefixlen] = real
+            for ip in self._collected_bare_v6:
+                parent = ipaddress.IPv6Network(
+                    (int(ip) & ((1 << 128) - (1 << 64)), 64)
+                )
+                networks[parent.with_prefixlen] = parent
+            self._v6_real_cache = networks
+        return list(self._v6_real_cache.values())
 
     def _allocate_v4_block(
         self,
@@ -521,8 +544,7 @@ class IPMapper:
         self, network: ipaddress.IPv4Network
     ) -> tuple[ipaddress.IPv4Network, ipaddress.IPv4Network] | None:
         best: tuple[ipaddress.IPv4Network, ipaddress.IPv4Network] | None = None
-        for entry in self.ipv4_networks:
-            real, syn = self._v4_entry_networks(entry)
+        for real, syn in self._v4_entries:
             if real.prefixlen >= network.prefixlen:
                 continue
             if network.subnet_of(real):
@@ -534,8 +556,7 @@ class IPMapper:
         self, network: ipaddress.IPv6Network
     ) -> tuple[ipaddress.IPv6Network, ipaddress.IPv6Network] | None:
         best: tuple[ipaddress.IPv6Network, ipaddress.IPv6Network] | None = None
-        for entry in self.ipv6_networks:
-            real, syn = self._v6_entry_networks(entry)
+        for real, syn in self._v6_entries:
             if real.prefixlen >= network.prefixlen:
                 continue
             if network.subnet_of(real):
@@ -546,10 +567,10 @@ class IPMapper:
     def _ensure_v4_network(
         self, network: ipaddress.IPv4Network
     ) -> ipaddress.IPv4Network:
-        network = ipaddress.IPv4Network(network.with_prefixlen)
-        for entry in self.ipv4_networks:
-            if entry["real"] == network.with_prefixlen:
-                return ipaddress.IPv4Network(entry["syn"])
+        real_str = network.with_prefixlen
+        cached_syn = self._v4_real_by_str.get(real_str)
+        if cached_syn is not None:
+            return cached_syn
 
         parent = self._find_v4_parent(network)
         syn_network: ipaddress.IPv4Network | None = None
@@ -575,19 +596,23 @@ class IPMapper:
                 pools, network, min_prefix=min_prefix
             )
 
-        self.ipv4_networks.append(
-            {"real": network.with_prefixlen, "syn": syn_network.with_prefixlen}
-        )
-        self.reverse_cidrs[syn_network.with_prefixlen] = network.with_prefixlen
+        syn_str = syn_network.with_prefixlen
+        self.ipv4_networks.append({"real": real_str, "syn": syn_str})
+        self._v4_entries.append((network, syn_network))
+        self._v4_real_by_str[real_str] = syn_network
+        self._v4_syn_list.append(syn_network)
+        if self._v4_real_cache is not None:
+            self._v4_real_cache[real_str] = network
+        self.reverse_cidrs[syn_str] = real_str
         return syn_network
 
     def _ensure_v6_network(
         self, network: ipaddress.IPv6Network
     ) -> ipaddress.IPv6Network:
-        network = ipaddress.IPv6Network(network.with_prefixlen)
-        for entry in self.ipv6_networks:
-            if entry["real"] == network.with_prefixlen:
-                return ipaddress.IPv6Network(entry["syn"])
+        real_str = network.with_prefixlen
+        cached_syn = self._v6_real_by_str.get(real_str)
+        if cached_syn is not None:
+            return cached_syn
 
         parent = self._find_v6_parent(network)
         syn_network: ipaddress.IPv6Network | None = None
@@ -614,18 +639,21 @@ class IPMapper:
                 pools, network, min_prefix=48
             )
 
-        self.ipv6_networks.append(
-            {"real": network.with_prefixlen, "syn": syn_network.with_prefixlen}
-        )
-        self.reverse_cidrs[syn_network.with_prefixlen] = network.with_prefixlen
+        syn_str = syn_network.with_prefixlen
+        self.ipv6_networks.append({"real": real_str, "syn": syn_str})
+        self._v6_entries.append((network, syn_network))
+        self._v6_real_by_str[real_str] = syn_network
+        self._v6_syn_list.append(syn_network)
+        if self._v6_real_cache is not None:
+            self._v6_real_cache[real_str] = network
+        self.reverse_cidrs[syn_str] = real_str
         return syn_network
 
     def _find_v4_mapping(
         self, ip: ipaddress.IPv4Address
     ) -> tuple[ipaddress.IPv4Network, ipaddress.IPv4Network] | None:
         best: tuple[ipaddress.IPv4Network, ipaddress.IPv4Network] | None = None
-        for entry in self.ipv4_networks:
-            real, syn = self._v4_entry_networks(entry)
+        for real, syn in self._v4_entries:
             if ip in real:
                 if best is None or real.prefixlen > best[0].prefixlen:
                     best = (real, syn)
@@ -635,8 +663,7 @@ class IPMapper:
         self, ip: ipaddress.IPv6Address
     ) -> tuple[ipaddress.IPv6Network, ipaddress.IPv6Network] | None:
         best: tuple[ipaddress.IPv6Network, ipaddress.IPv6Network] | None = None
-        for entry in self.ipv6_networks:
-            real, syn = self._v6_entry_networks(entry)
+        for real, syn in self._v6_entries:
             if ip in real:
                 if best is None or real.prefixlen > best[0].prefixlen:
                     best = (real, syn)
