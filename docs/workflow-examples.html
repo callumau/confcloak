@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow &amp; Real Examples — ConfCloak Documentation</title>
+  <meta name="description" content="Real Before/After FortiGate and Huawei config examples, CLI screenshots, AI_CONTEXT.md, RESTORE_REPORT.md, and supported vendors.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">{ }</span>
+        <span>ConfCloak Docs</span>
+      </a>
+      <span class="version-pill">v0.1.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="search-trigger" class="btn-ghost" type="button">Search <span class="kbd">Ctrl K</span></button>
+      <button id="theme-toggle" class="btn-ghost" type="button">Light</button>
+      <a class="btn-ghost" href="https://github.com/callumau/ai_config_cleaner" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link" href="getting-started.html">Getting Started (Win/Linux/Mac)</a>
+        <a class="nav-link active" href="workflow-examples.html">Workflow &amp; Real Examples</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Operations &amp; Security</div>
+        <a class="nav-link" href="multi-project.html">Multi-Project &amp; Environments</a>
+        <a class="nav-link" href="security.html">Security &amp; Cyber Review</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Repository</div>
+        <a class="nav-link" href="WORKFLOW.md">Markdown Walkthrough ↗</a>
+        <a class="nav-link" href="https://github.com/callumau/ai_config_cleaner/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <p class="eyebrow">Visual Walkthrough</p>
+      <h1>Workflow &amp; Real Examples</h1>
+      <p class="lead">
+        See exactly what ConfCloak changes in a real FortiGate + Huawei enterprise deployment, what the terminal output
+        looks like, and how <code>AI_CONTEXT.md</code> and <code>RESTORE_REPORT.md</code> keep AI changes safe.
+      </p>
+
+      <h2 id="before-after">Before &amp; After: Raw vs <code>balanced</code> vs <code>max-sec</code></h2>
+      <figure class="figure">
+        <img src="assets/screenshots/before-after-diff.svg" alt="Side-by-side comparison of Raw FortiGate config, balanced profile, and max-sec profile">
+        <figcaption class="figure-caption">
+          <span>Notice how <code>balanced</code> keeps <code>HTTPS</code>, <code>port1</code>, and <code>8443</code> for AI security posture analysis, while <code>max-sec</code> tokenises those too.</span>
+          <span>Click image to zoom</span>
+        </figcaption>
+      </figure>
+
+      <h2 id="clean-output">Running <code>confcloak clean</code></h2>
+      <p>
+        When you run <code>confcloak clean</code> on a mixed-vendor folder, ConfCloak auto-detects each device's vendor,
+        aligns subnets and next-hops across all files, runs the fail-closed audit gate, and prints a summary table:
+      </p>
+      <figure class="figure">
+        <img src="assets/screenshots/cli-clean-output.svg" alt="Terminal output of confcloak clean showing PASS status for FILE_0001.conf (fortigate) and FILE_0002.cfg (huawei)">
+        <figcaption class="figure-caption">
+          <span>Mixed-vendor auto-detection: FortiGate and Huawei configs are sanitised together with shared synthetic routing.</span>
+          <span>Click image to zoom</span>
+        </figcaption>
+      </figure>
+
+      <h2 id="ai-context">What <code>AI_CONTEXT.md</code> Tells Your AI</h2>
+      <p>
+        Every <code>clean</code> run automatically writes <code>sanitised/AI_CONTEXT.md</code>. Upload it alongside
+        <code>FILE_0001.*</code> so your AI assistant knows:
+      </p>
+      <ul>
+        <li>Treat <code>100.64.0.0/10</code> as normal private enterprise space and <code>198.18.0.0/15</code> as normal public WAN space (don't flag them as CGNAT/benchmarking errors).</li>
+        <li>Keep existing tokens (<code>HOST_0001</code>, <code>OBJ_0001</code>, <code>REDACTED_SECRET_0001</code>) verbatim.</li>
+        <li>Never invent fake tokens like <code>OBJ_9999</code> or guess unused IPs inside synthetic pools — use RFC 5737 (<code>192.0.2.0/24</code>) for any brand-new subnets.</li>
+      </ul>
+
+      <h2 id="restore-output">Running <code>confcloak restore</code></h2>
+      <p>
+        Save the AI's updated configs into <code>ai_modified/</code> and run <code>confcloak restore</code>. ConfCloak
+        restores original filenames, hostnames, objects, and mapped IPs, while leaving secrets and new AI-proposed IPs
+        untouched in <code>RESTORE_REPORT.md</code>:
+      </p>
+      <figure class="figure">
+        <img src="assets/screenshots/cli-restore-output.svg" alt="Terminal output of confcloak restore showing 18 replacements made, 2 untouched secrets, 0 unknown placeholders, and 2 new IPs requiring IPAM assignment">
+        <figcaption class="figure-caption">
+          <span>IPAM-safe restore summary: zero hallucinated tokens, 2 secrets flagged for re-insertion, and 2 new RFC 5737 IPs flagged for IPAM assignment.</span>
+          <span>Click image to zoom</span>
+        </figcaption>
+      </figure>
+
+      <h2 id="vendors">Supported Vendors (20)</h2>
+      <p>Mixed-vendor folders work out of the box with <code>--vendor auto</code> (default):</p>
+      <table>
+        <thead>
+          <tr><th>Category</th><th>Supported Vendors</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Firewalls</strong></td>
+            <td><code>fortigate</code>, <code>paloalto</code>, <code>checkpoint</code>, <code>cisco_asa</code>, <code>sonicwall</code>, <code>sophos</code>, <code>watchguard</code></td>
+          </tr>
+          <tr>
+            <td><strong>Routers &amp; Switches</strong></td>
+            <td><code>cisco_ios</code>, <code>cisco_nxos</code>, <code>arista</code>, <code>juniper</code>, <code>huawei</code>, <code>h3c_comware</code>, <code>nokia_sros</code>, <code>vyos_edgeos</code>, <code>aruba</code>, <code>dell_os10</code>, <code>extreme</code>, <code>mikrotik</code></td>
+          </tr>
+          <tr>
+            <td><strong>ADC / Load Balancers</strong></td>
+            <td><code>f5</code> (plus generic XML and text fallbacks)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="cli-cheatsheet">Quick CLI Cheatsheet</h2>
+      <div class="code-wrap">
+        <div class="code-header"><span>Common commands</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code># Inspect vault metadata &amp; counts
+uv run confcloak vault info --vault ./projects/acme-dc-migration/.confcloak.vault
+
+# Look up what real value a token or synthetic IP maps to
+uv run confcloak vault lookup HOST_0001 --vault ./projects/acme-dc-migration/.confcloak.vault
+
+# Rotate the vault passphrase
+uv run confcloak vault rotate-passphrase --vault ./projects/acme-dc-migration/.confcloak.vault
+
+# Run standalone leak audit on already-sanitised files
+uv run confcloak audit ./projects/acme-dc-migration/sanitised \
+  --vault ./projects/acme-dc-migration/.confcloak.vault</code></pre>
+      </div>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="getting-started.html">
+          <span class="dir">← Previous</span>
+          <span class="title">Getting Started</span>
+        </a>
+        <a class="next" href="multi-project.html">
+          <span class="dir">Next →</span>
+          <span class="title">Multi-Project &amp; Environments</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#before-after">Before &amp; After</a>
+      <a href="#clean-output">confcloak clean</a>
+      <a href="#ai-context">AI_CONTEXT.md</a>
+      <a href="#restore-output">confcloak restore</a>
+      <a href="#vendors">Supported Vendors</a>
+      <a href="#cli-cheatsheet">CLI Cheatsheet</a>
+    </aside>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

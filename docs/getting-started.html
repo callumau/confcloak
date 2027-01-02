@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting Started — ConfCloak Documentation</title>
+  <meta name="description" content="Beginner-friendly copy-paste setup guide for ConfCloak on Windows, Linux, and macOS using uv, with multi-project folder structure setup.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">{ }</span>
+        <span>ConfCloak Docs</span>
+      </a>
+      <span class="version-pill">v0.1.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="search-trigger" class="btn-ghost" type="button">Search <span class="kbd">Ctrl K</span></button>
+      <button id="theme-toggle" class="btn-ghost" type="button">Light</button>
+      <a class="btn-ghost" href="https://github.com/callumau/ai_config_cleaner" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link active" href="getting-started.html">Getting Started (Win/Linux/Mac)</a>
+        <a class="nav-link" href="workflow-examples.html">Workflow &amp; Real Examples</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Operations &amp; Security</div>
+        <a class="nav-link" href="multi-project.html">Multi-Project &amp; Environments</a>
+        <a class="nav-link" href="security.html">Security &amp; Cyber Review</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Repository</div>
+        <a class="nav-link" href="WORKFLOW.md">Markdown Walkthrough ↗</a>
+        <a class="nav-link" href="https://github.com/callumau/ai_config_cleaner/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <p class="eyebrow">Beginner-Friendly Setup</p>
+      <h1>Getting Started (Windows, Linux &amp; macOS)</h1>
+      <p class="lead">
+        New to Python, virtual environments, or CLI tools? Pick your operating system below — every command is
+        copy-paste ready and explains <strong>what it runs</strong> and <strong>why</strong>.
+      </p>
+
+      <div class="callout">
+        <div class="callout-title">Pick your operating system once</div>
+        <p>Selecting a tab below automatically switches every command block on this page to match your OS.</p>
+      </div>
+
+      <h2 id="why-uv">Why We Recommend <code>uv</code></h2>
+      <p>
+        ConfCloak is written in Python 3.11+, and we strongly recommend running it with
+        <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener"><strong>uv</strong></a> instead of manually
+        installing Python and <code>pip</code>:
+      </p>
+      <ul>
+        <li><strong>Zero Python headaches:</strong> <code>uv</code> automatically downloads the right Python version if your computer doesn't have one, without touching your system Python.</li>
+        <li><strong>Hash-verified security:</strong> ConfCloak ships a <code>uv.lock</code> file pinning the exact SHA-256 hashes of all 4 runtime dependencies. <code>uv sync --frozen</code> verifies every package before installing.</li>
+        <li><strong>Isolated environment:</strong> Everything stays inside a local <code>.venv</code> folder — deleting the folder removes it cleanly.</li>
+      </ul>
+
+      <h2 id="step-1-install-uv">Step 1: Install <code>uv</code></h2>
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell (open "Terminal" or "PowerShell")</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Downloads and installs the official <code>uv</code> binary from Astral into your user profile (no Administrator rights required). Close and reopen PowerShell afterwards so Windows picks up the new <code>uv</code> command, then verify with <code>uv --version</code>.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Installs the standalone <code>uv</code> binary into <code>~/.local/bin</code> without needing <code>sudo</code>. Restart your terminal (or run <code>source ~/.local/bin/env</code>) and verify with <code>uv --version</code>.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh (macOS Terminal)</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Installs <code>uv</code> into <code>~/.local/bin</code> (alternatively, if you use Homebrew, run <code>brew install uv</code>). Restart Terminal and verify with <code>uv --version</code>.
+          </div>
+        </div>
+      </div>
+
+      <h2 id="step-2-download">Step 2: Download ConfCloak &amp; Sync Dependencies</h2>
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>git clone https://github.com/callumau/ai_config_cleaner.git
+cd ai_config_cleaner
+uv sync --frozen
+uv run confcloak vendors</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong>
+            <code>git clone</code> downloads ConfCloak into a folder called <code>ai_config_cleaner</code>.
+            <code>cd ai_config_cleaner</code> moves into that folder.
+            <code>uv sync --frozen</code> creates an isolated Python environment and installs the exact hash-locked dependencies from <code>uv.lock</code>.
+            <code>uv run confcloak vendors</code> confirms ConfCloak works by listing all 20 supported network vendors.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>git clone https://github.com/callumau/ai_config_cleaner.git
+cd ai_config_cleaner
+uv sync --frozen
+uv run confcloak vendors</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Downloads the repository, creates an isolated <code>.venv</code> with hash-verified dependencies (<code>--frozen</code> ensures <code>uv.lock</code> is strictly honoured), and verifies the CLI by listing the 20 supported vendors.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>git clone https://github.com/callumau/ai_config_cleaner.git
+cd ai_config_cleaner
+uv sync --frozen
+uv run confcloak vendors</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Downloads ConfCloak, creates an isolated Python environment with hash-verified dependencies, and verifies installation by printing the 20 supported vendor parsers.
+          </div>
+        </div>
+      </div>
+
+      <h2 id="step-3-folders">Step 3: Create Your Multi-Project Folder Structure</h2>
+      <p>
+        The golden rule of ConfCloak is <strong>one folder and one vault per project or client</strong>. This guarantees
+        that synthetic IPs and tokens from Client A can never be correlated with Client B, and keeps raw configs
+        strictly separated from AI-safe outputs.
+      </p>
+
+      <div class="code-wrap">
+        <div class="code-header"><span>Recommended folder layout</span></div>
+        <pre><code>projects/
+├── acme-dc-migration/          # Project 1 (isolated vault)
+│   ├── .confcloak.vault        # LOCAL ONLY — encrypted mapping vault
+│   ├── .confcloak.json         # LOCAL ONLY — org redaction patterns
+│   ├── configs/                # 1. Put raw device configs here
+│   ├── sanitised/              # 2. Safe to upload to AI (AI_CONTEXT.md + FILE_####.*)
+│   ├── ai_modified/            # 3. Save AI-edited configs here
+│   └── lab_ready/              # 4. Restored configs + RESTORE_REPORT.md
+└── contoso-fw-audit/           # Project 2 (separate vault = zero correlation)
+    ├── configs/
+    ├── sanitised/
+    ├── ai_modified/
+    └── lab_ready/</code></pre>
+      </div>
+
+      <p>Run this single copy-paste command to create the complete folder structure for your first project:</p>
+
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell — Create project folders</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>$Project = "acme-dc-migration"
+New-Item -ItemType Directory -Force -Path `
+  ".\projects\$Project\configs", `
+  ".\projects\$Project\sanitised", `
+  ".\projects\$Project\ai_modified", `
+  ".\projects\$Project\lab_ready" | Out-Null</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Sets a variable <code>$Project</code> (change <code>acme-dc-migration</code> to your real project name) and creates all four stage folders in one shot. <code>-Force</code> makes it safe to re-run without errors if the folders already exist.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh — Create project folders</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>PROJECT="acme-dc-migration"
+mkdir -p "./projects/$PROJECT"/{configs,sanitised,ai_modified,lab_ready}</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> <code>mkdir -p</code> creates the parent <code>projects/acme-dc-migration/</code> folder and all four stage subfolders (<code>configs</code>, <code>sanitised</code>, <code>ai_modified</code>, <code>lab_ready</code>) in one command.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh — Create project folders</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>PROJECT="acme-dc-migration"
+mkdir -p "./projects/$PROJECT"/{configs,sanitised,ai_modified,lab_ready}</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Creates your project directory and its four workflow subfolders in one command. To add a second project later, just change <code>PROJECT="contoso-fw-audit"</code> and run it again.
+          </div>
+        </div>
+      </div>
+
+      <h2 id="step-4-init">Step 4: Initialise the Encrypted Vault &amp; Config</h2>
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak init --dir ".\projects\$Project" --profile balanced --write-config</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Prompts you securely (hidden input, never saved to PowerShell history) for a vault passphrase, then creates <code>.confcloak.vault</code> (Argon2id + AES-256-GCM) and a starter <code>.confcloak.json</code> inside your project folder. Save that passphrase in your password manager!
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak init --dir "./projects/$PROJECT" --profile balanced --write-config</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Creates <code>.confcloak.vault</code> and <code>.confcloak.json</code> with strict <code>0600</code> (owner-only) permissions. Always use the interactive hidden prompt rather than typing passphrases in shell commands so they never appear in <code>~/.bash_history</code>.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak init --dir "./projects/$PROJECT" --profile balanced --write-config</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Creates your encrypted <code>.confcloak.vault</code> and starter <code>.confcloak.json</code> with <code>0600</code> permissions. Use <code>--profile max-sec</code> instead of <code>balanced</code> if you also want to hide interface names, VLAN IDs, and well-known service names.
+          </div>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <div class="callout-title">Customise <code>force_redact_patterns</code> before your first clean!</div>
+        <p>
+          Open <code>projects/acme-dc-migration/.confcloak.json</code> in any text editor and add your company name,
+          client name, site codes, and change-ticket prefixes to <code>"force_redact_patterns"</code> — for example:
+          <code>["ACME", "MEL01", "SYD02", "CHG\\d+"]</code>. If any of those strings ever survive sanitisation, the
+          fail-closed audit gate will automatically block the export.
+        </p>
+      </div>
+
+      <h2 id="step-5-clean-restore">Step 5: Run Your First Clean &amp; Restore</h2>
+      <p>Drop your raw network device configs (FortiGate, Cisco, Juniper, Huawei, Palo Alto, F5, etc.) into <code>configs/</code>, then run:</p>
+
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell — 1. Sanitise for AI</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak clean ".\projects\$Project\configs" `
+  --vault ".\projects\$Project\.confcloak.vault" `
+  -o ".\projects\$Project\sanitised" `
+  --report ".\projects\$Project\audit.json"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Auto-loads <code>.confcloak.json</code> from the vault folder, auto-detects each file's vendor, maps all IPs consistently across devices, runs the fail-closed audit gate, and writes <code>AI_CONTEXT.md</code> + <code>FILE_0001.*</code> into <code>sanitised\</code>. Upload <strong>only</strong> the <code>sanitised\</code> folder to your AI.
+          </div>
+
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell — 2. Restore AI-edited configs</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak restore ".\projects\$Project\ai_modified" `
+  --vault ".\projects\$Project\.confcloak.vault" `
+  -o ".\projects\$Project\lab_ready"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Translates all mapped synthetic IPs, hostnames, objects, and original filenames back into <code>lab_ready\</code>, and writes <code>RESTORE_REPORT.md</code> listing every redacted secret and brand-new AI-proposed IP you need to review before lab testing.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh — 1. Sanitise for AI</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak clean "./projects/$PROJECT/configs" \
+  --vault "./projects/$PROJECT/.confcloak.vault" \
+  -o "./projects/$PROJECT/sanitised" \
+  --report "./projects/$PROJECT/audit.json"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Auto-detects each file's vendor, sanitises all configs with shared cross-device IP mappings, runs the fail-closed leak audit gate, and writes AI-safe files + <code>AI_CONTEXT.md</code> to <code>sanitised/</code>.
+          </div>
+
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh — 2. Restore AI-edited configs</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak restore "./projects/$PROJECT/ai_modified" \
+  --vault "./projects/$PROJECT/.confcloak.vault" \
+  -o "./projects/$PROJECT/lab_ready"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Restores original filenames, hostnames, and mapped IPs into <code>lab_ready/</code> while leaving <code>REDACTED_SECRET_*</code> and brand-new RFC 5737 IPs untouched in <code>RESTORE_REPORT.md</code>.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh — 1. Sanitise for AI</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak clean "./projects/$PROJECT/configs" \
+  --vault "./projects/$PROJECT/.confcloak.vault" \
+  -o "./projects/$PROJECT/sanitised" \
+  --report "./projects/$PROJECT/audit.json"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Sanitises every file in <code>configs/</code>, verifies zero leaks via the audit gate, and writes <code>AI_CONTEXT.md</code> + neutral-named files into <code>sanitised/</code>.
+          </div>
+
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh — 2. Restore AI-edited configs</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>uv run confcloak restore "./projects/$PROJECT/ai_modified" \
+  --vault "./projects/$PROJECT/.confcloak.vault" \
+  -o "./projects/$PROJECT/lab_ready"</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Reverses placeholders and synthetic IPs back to production values and generates <code>RESTORE_REPORT.md</code> for lab validation.
+          </div>
+        </div>
+      </div>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="index.html">
+          <span class="dir">← Previous</span>
+          <span class="title">Overview</span>
+        </a>
+        <a class="next" href="workflow-examples.html">
+          <span class="dir">Next →</span>
+          <span class="title">Workflow &amp; Real Examples</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#why-uv">Why uv?</a>
+      <a href="#step-1-install-uv">1. Install uv</a>
+      <a href="#step-2-download">2. Download ConfCloak</a>
+      <a href="#step-3-folders">3. Folder Structure</a>
+      <a href="#step-4-init">4. Initialise Vault</a>
+      <a href="#step-5-clean-restore">5. Clean &amp; Restore</a>
+    </aside>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

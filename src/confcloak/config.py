@@ -152,7 +152,8 @@ class CloakConfig:
     def from_json_file(cls, path: Path) -> CloakConfig:
         data = cls._read_json_object(path)
         profile = data.get("profile", "balanced")
-        assert isinstance(profile, str)
+        if not isinstance(profile, str):
+            raise ValueError("profile must be a string")
         config = cls.from_profile(profile)
         for key, value in data.items():
             if key == "profile":

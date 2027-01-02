@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 410" width="920" height="410" font-family="ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace">
+  <rect width="920" height="410" rx="10" fill="#0b0f14" stroke="#262e3a" stroke-width="1.5"/>
+  <!-- Window titlebar -->
+  <rect width="920" height="34" rx="10" fill="#161b22"/>
+  <rect y="24" width="920" height="10" fill="#161b22"/>
+  <circle cx="20" cy="17" r="5.5" fill="#f85149"/>
+  <circle cx="38" cy="17" r="5.5" fill="#d29922"/>
+  <circle cx="56" cy="17" r="5.5" fill="#3fb950"/>
+  <text x="460" y="21" text-anchor="middle" fill="#919cb0" font-size="12" font-family="-apple-system, sans-serif">confcloak clean — Terminal</text>
+
+  <!-- Command -->
+  <text x="22" y="64" fill="#3fb950" font-size="13">$</text>
+  <text x="38" y="64" fill="#e6edf3" font-size="13">uv run confcloak clean ./projects/acme-dc/configs \</text>
+  <text x="38" y="84" fill="#e6edf3" font-size="13">    --vault ./projects/acme-dc/.confcloak.vault \</text>
+  <text x="38" y="104" fill="#e6edf3" font-size="13">    -o ./projects/acme-dc/sanitised --report ./projects/acme-dc/audit.json</text>
+
+  <text x="22" y="132" fill="#919cb0" font-size="12.5">Loaded config: projects/acme-dc/.confcloak.json</text>
+  <text x="22" y="152" fill="#919cb0" font-size="12.5">Vault passphrase: <tspan fill="#6e7b8f">(hidden)</tspan></text>
+  <text x="22" y="172" fill="#919cb0" font-size="12.5">Audit report written to projects/acme-dc/audit.json</text>
+
+  <!-- Rich Table -->
+  <text x="22" y="202" fill="#58a6ff" font-size="13" font-weight="700">                  confcloak clean summary</text>
+  <text x="22" y="220" fill="#374354" font-size="12.5">┏━━━━━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━┓</text>
+  <text x="22" y="238" fill="#e6edf3" font-size="12.5"><tspan fill="#374354">┃</tspan> File           <tspan fill="#374354">┃</tspan> Vendor    <tspan fill="#374354">┃</tspan> Status <tspan fill="#374354">┃</tspan> Findings <tspan fill="#374354">┃</tspan></text>
+  <text x="22" y="256" fill="#374354" font-size="12.5">┡━━━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━┩</text>
+  <text x="22" y="274" fill="#e6edf3" font-size="12.5"><tspan fill="#374354">│</tspan> FILE_0001.conf <tspan fill="#374354">│</tspan> fortigate <tspan fill="#374354">│</tspan> <tspan fill="#3fb950" font-weight="700">PASS</tspan>   <tspan fill="#374354">│</tspan>        0 <tspan fill="#374354">│</tspan></text>
+  <text x="22" y="292" fill="#e6edf3" font-size="12.5"><tspan fill="#374354">│</tspan> FILE_0002.cfg  <tspan fill="#374354">│</tspan> huawei    <tspan fill="#374354">│</tspan> <tspan fill="#3fb950" font-weight="700">PASS</tspan>   <tspan fill="#374354">│</tspan>        0 <tspan fill="#374354">│</tspan></text>
+  <text x="22" y="310" fill="#374354" font-size="12.5">└────────────────┴───────────┴────────┴──────────┘</text>
+
+  <!-- Success output -->
+  <text x="22" y="344" fill="#3fb950" font-size="13" font-weight="700">Wrote 2 sanitised config(s) to:</text>
+  <text x="280" y="344" fill="#e6edf3" font-size="13">projects/acme-dc/sanitised</text>
+  <text x="22" y="366" fill="#919cb0" font-size="13">AI context written to projects/acme-dc/sanitised/AI_CONTEXT.md</text>
+  <text x="22" y="392" fill="#3fb950" font-size="13">$ <tspan fill="#6e7b8f">_</tspan></text>
+</svg>

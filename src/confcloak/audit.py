@@ -264,7 +264,8 @@ def _is_exempt_ip(
         if allowed_ips is None:
             return ip in _DEFAULT_SYNTHETIC_V6
 
-    assert allowed_ips is not None
+    if allowed_ips is None:
+        return False
     if str(ip) in allowed_ips:
         return True
 

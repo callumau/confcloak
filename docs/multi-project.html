@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multi-Project &amp; Environments — ConfCloak Documentation</title>
+  <meta name="description" content="Organise multiple clients, environments (Prod, DR, Lab), isolated vaults, .gitignore rules, and OS file permissions with ConfCloak.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">{ }</span>
+        <span>ConfCloak Docs</span>
+      </a>
+      <span class="version-pill">v0.1.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="search-trigger" class="btn-ghost" type="button">Search <span class="kbd">Ctrl K</span></button>
+      <button id="theme-toggle" class="btn-ghost" type="button">Light</button>
+      <a class="btn-ghost" href="https://github.com/callumau/ai_config_cleaner" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link" href="getting-started.html">Getting Started (Win/Linux/Mac)</a>
+        <a class="nav-link" href="workflow-examples.html">Workflow &amp; Real Examples</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Operations &amp; Security</div>
+        <a class="nav-link active" href="multi-project.html">Multi-Project &amp; Environments</a>
+        <a class="nav-link" href="security.html">Security &amp; Cyber Review</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Repository</div>
+        <a class="nav-link" href="WORKFLOW.md">Markdown Walkthrough ↗</a>
+        <a class="nav-link" href="https://github.com/callumau/ai_config_cleaner/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <p class="eyebrow">Scale &amp; Isolation</p>
+      <h1>Multi-Project &amp; Multi-Environment Setup</h1>
+      <p class="lead">
+        Whether you manage multiple clients (MSP / consulting) or multiple environments (Production, DR, Staging, Lab),
+        proper folder and vault isolation prevents cross-engagement correlation and accidental uploads.
+      </p>
+
+      <h2 id="folder-layout">Recommended Multi-Environment Layout</h2>
+      <p>Keep <strong>one vault per engagement or trust boundary</strong>. Every vault generates its own random 256-bit secret, so synthetic IPs and tokens are completely unlinkable across folders:</p>
+      <div class="code-wrap">
+        <div class="code-header"><span>Multi-client / multi-environment tree</span></div>
+        <pre><code>projects/
+├── client-acme/
+│   ├── prod-melbourne/
+│   │   ├── .confcloak.vault        # Isolated Prod vault
+│   │   ├── .confcloak.json         # Prod force_redact_patterns + max-sec
+│   │   ├── configs/
+│   │   ├── sanitised/              # ONLY this folder goes to AI
+│   │   ├── ai_modified/
+│   │   └── lab_ready/
+│   └── dr-sydney/
+│       ├── .confcloak.vault        # Separate DR vault (or share with prod if cross-site routing is analysed together)
+│       ├── .confcloak.json
+│       ├── configs/
+│       └── sanitised/
+└── client-contoso/
+    └── fw-refresh-2027/
+        ├── .confcloak.vault        # Zero correlation with client-acme
+        ├── .confcloak.json
+        ├── configs/
+        └── sanitised/</code></pre>
+      </div>
+
+      <div class="callout">
+        <div class="callout-title">When to share a vault vs. create a new one</div>
+        <p>
+          <strong>Share one vault</strong> when two sites/devices talk to each other (e.g., Melbourne Prod + Sydney DR
+          sharing BGP/IPsec tunnels) so their synthetic next-hops match. <strong>Always use a separate vault</strong>
+          for unrelated clients, engagements, or compliance boundaries.
+        </p>
+      </div>
+
+      <h2 id="scaffold-script">One-Command Multi-Environment Scaffold</h2>
+      <p>Use these copy-paste commands to scaffold a client with separate <code>prod</code> and <code>dr</code> environments:</p>
+      <div class="os-tabs">
+        <div class="os-tab-bar" role="tablist">
+          <button class="os-tab-btn active" data-os="windows" type="button">Windows (PowerShell)</button>
+          <button class="os-tab-btn" data-os="linux" type="button">Linux (bash/zsh)</button>
+          <button class="os-tab-btn" data-os="macos" type="button">macOS (zsh)</button>
+        </div>
+
+        <div class="os-panel active" data-os="windows">
+          <div class="code-wrap">
+            <div class="code-header"><span>PowerShell</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>$Client = "client-acme"
+foreach ($Env in @("prod-melbourne", "dr-sydney")) {
+  New-Item -ItemType Directory -Force -Path `
+    ".\projects\$Client\$Env\configs", `
+    ".\projects\$Client\$Env\sanitised", `
+    ".\projects\$Client\$Env\ai_modified", `
+    ".\projects\$Client\$Env\lab_ready" | Out-Null
+}</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Loops over <code>prod-melbourne</code> and <code>dr-sydney</code> and creates the four standard stage folders inside each environment.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="linux">
+          <div class="code-wrap">
+            <div class="code-header"><span>bash / zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>CLIENT="client-acme"
+mkdir -p "./projects/$CLIENT"/{prod-melbourne,dr-sydney}/{configs,sanitised,ai_modified,lab_ready}</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Brace expansion creates both environment trees and all four stage folders in a single command.
+          </div>
+        </div>
+
+        <div class="os-panel" data-os="macos">
+          <div class="code-wrap">
+            <div class="code-header"><span>zsh</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>CLIENT="client-acme"
+mkdir -p "./projects/$CLIENT"/{prod-melbourne,dr-sydney}/{configs,sanitised,ai_modified,lab_ready}</code></pre>
+          </div>
+          <div class="why-box">
+            <strong>What this runs &amp; why:</strong> Creates isolated <code>prod-melbourne</code> and <code>dr-sydney</code> workspaces under <code>projects/client-acme/</code>.
+          </div>
+        </div>
+      </div>
+
+      <h2 id="gitignore">Git &amp; File Permission Hygiene</h2>
+      <p>Never commit raw configs, vaults, `.confcloak.json`, or restore reports to Git. Add this to your workspace <code>.gitignore</code>:</p>
+      <div class="code-wrap">
+        <div class="code-header"><span>.gitignore</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code>.confcloak.vault
+.confcloak.json
+audit.json
+RESTORE_REPORT.md
+*.restore-report.md
+projects/*/configs/
+projects/*/lab_ready/</code></pre>
+      </div>
+
+      <div class="callout warn">
+        <div class="callout-title">Windows NTFS Permissions Note</div>
+        <p>
+          On Linux and macOS, ConfCloak enforces <code>0600</code> (owner-only) permissions on vaults, configs, and
+          reports. On Windows, Python's <code>os.chmod</code> does not restrict NTFS ACLs — keep your
+          <code>projects\</code> folder inside your private Windows user profile (e.g., <code>C:\Users\&lt;you&gt;\</code>)
+          rather than a shared drive, and avoid syncing <code>.confcloak.vault</code> to unencrypted cloud folders.
+        </p>
+      </div>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="workflow-examples.html">
+          <span class="dir">← Previous</span>
+          <span class="title">Workflow &amp; Real Examples</span>
+        </a>
+        <a class="next" href="security.html">
+          <span class="dir">Next →</span>
+          <span class="title">Security &amp; Cyber Review</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#folder-layout">Multi-Environment Layout</a>
+      <a href="#scaffold-script">One-Command Scaffold</a>
+      <a href="#gitignore">Git &amp; OS Permissions</a>
+    </aside>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

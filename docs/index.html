@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ConfCloak Documentation — Safe Network Config Sanitisation for AI</title>
+  <meta name="description" content="Official operator guide for ConfCloak: sanitise network configs before sharing with AI assistants or vendor support, then safely restore production values.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">{ }</span>
+        <span>ConfCloak Docs</span>
+      </a>
+      <span class="version-pill">v0.1.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="search-trigger" class="btn-ghost" type="button">Search <span class="kbd">Ctrl K</span></button>
+      <button id="theme-toggle" class="btn-ghost" type="button">Light</button>
+      <a class="btn-ghost" href="https://github.com/callumau/ai_config_cleaner" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a class="nav-link active" href="index.html">Overview</a>
+        <a class="nav-link" href="getting-started.html">Getting Started (Win/Linux/Mac)</a>
+        <a class="nav-link" href="workflow-examples.html">Workflow &amp; Real Examples</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Operations &amp; Security</div>
+        <a class="nav-link" href="multi-project.html">Multi-Project &amp; Environments</a>
+        <a class="nav-link" href="security.html">Security &amp; Cyber Review</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Repository</div>
+        <a class="nav-link" href="WORKFLOW.md">Markdown Walkthrough ↗</a>
+        <a class="nav-link" href="https://github.com/callumau/ai_config_cleaner/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <p class="eyebrow">Operator Guide</p>
+      <h1>ConfCloak Documentation</h1>
+      <p class="lead">
+        Sanitise network configuration files before sharing them with AI assistants or vendor support, then safely
+        restore reversible placeholders back to production values — with <strong>20 vendor-aware parsers</strong>, a
+        <strong>local Argon2id + AES-256-GCM vault</strong>, and an <strong>independent fail-closed leak audit gate</strong>.
+      </p>
+
+      <div class="callout success">
+        <div class="callout-title">Fail-Closed by Default</div>
+        <p>
+          ConfCloak audits every sanitised file <em>before</em> writing a single byte to disk. If an unredacted IP,
+          secret, MAC, email, PEM block, or custom org pattern is detected, the run aborts and writes nothing.
+        </p>
+      </div>
+
+      <figure class="figure">
+        <img src="assets/screenshots/workflow-diagram.svg" alt="ConfCloak end-to-end architecture showing Local Workstation trust boundary, ConfCloak Clean, Encrypted Vault, External AI, and IPAM-safe Restore">
+        <figcaption class="figure-caption">
+          <span>End-to-end trust boundary: raw configs and <code>.confcloak.vault</code> never leave your workstation. Only <code>./sanitised/</code> is shared with AI.</span>
+          <span>Click image to zoom</span>
+        </figcaption>
+      </figure>
+
+      <h2 id="explore">Explore the Guides</h2>
+      <div class="card-grid">
+        <a class="card" href="getting-started.html">
+          <div class="card-title">Getting Started <span class="badge">Beginner</span></div>
+          <p>Zero-to-ready copy-paste commands for <strong>Windows, Linux, and macOS</strong> using <code>uv</code>, with plain-English explanations of what every command runs and why.</p>
+        </a>
+        <a class="card" href="workflow-examples.html">
+          <div class="card-title">Workflow &amp; Examples <span class="badge">Visuals</span></div>
+          <p>Real Before/After FortiGate &amp; Huawei configs, terminal screenshots, <code>AI_CONTEXT.md</code>, <code>RESTORE_REPORT.md</code>, and CLI reference.</p>
+        </a>
+        <a class="card" href="multi-project.html">
+          <div class="card-title">Multi-Project Setup <span class="badge green">Teams</span></div>
+          <p>Organise multiple clients and environments (Prod, DR, Lab) with isolated vaults, safe <code>.gitignore</code> rules, and OS file permissions.</p>
+        </a>
+        <a class="card" href="security.html">
+          <div class="card-title">Security &amp; Cyber Review <span class="badge amber">Audit</span></div>
+          <p>Full in-depth cyber review report, cryptography details, XML/parser hardening, residual risks, and high-security operational checklist.</p>
+        </a>
+      </div>
+
+      <h2 id="why-confcloak">Core Design Principles</h2>
+      <ul>
+        <li><strong>Topology-preserving IP mapping:</strong> Remaps private IPs into <code>100.64.0.0/10</code> and public IPs into <code>198.18.0.0/15</code> (plus IPv6), preserving CIDR masks, subnet containment, and cross-device routing so AI can still analyse routes and firewall policies. Need zero topology visibility? Use <code>--ip-mode opaque</code>.</li>
+        <li><strong>Cross-device consistency:</strong> The same IP, hostname, object, or subnet maps to the exact same synthetic value across an entire mixed-vendor folder.</li>
+        <li><strong>One-way secret stripping:</strong> Passwords, PSKs, hashes, SNMP communities, API tokens, and PEM blocks become <code>REDACTED_SECRET_####</code> and are never stored in the vault by default.</li>
+        <li><strong>Neutral filenames:</strong> Outputs are written as <code>FILE_0001.conf</code> so customer and site names never leak via filenames, then automatically restored to their original names on <code>restore</code>.</li>
+        <li><strong>IPAM-safe restoration:</strong> Brand-new IPs proposed by AI (e.g., RFC 5737 <code>192.0.2.0/24</code>) are intentionally left untranslated and listed in <code>RESTORE_REPORT.md</code> so you never collide with live production hosts.</li>
+      </ul>
+
+      <h2 id="profiles">Choosing a Profile: <code>balanced</code> vs <code>max-sec</code></h2>
+      <p>Both profiles share identical core protection (synthetic IPs, hostnames, secrets, comments, banners, ASNs, VLAN names, custom objects, neutral filenames, and fail-closed auditing). Only five metadata categories differ:</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th><code>balanced</code> (Default)</th>
+            <th><code>max-sec</code></th>
+            <th>When to choose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Well-known services</strong> (<code>HTTPS</code>, <code>SSH</code>, <code>ALL</code>)</td>
+            <td>Kept</td>
+            <td><code>SVC_0001</code></td>
+            <td>Keep for firewall posture audits so AI spots <code>allow ALL</code> or <code>Telnet</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Built-in zones</strong> (<code>trust</code>, <code>untrust</code>, <code>dmz</code>)</td>
+            <td>Kept</td>
+            <td><code>ZONE_0001</code></td>
+            <td>Keep so AI understands internet-facing trust boundaries.</td>
+          </tr>
+          <tr>
+            <td><strong>Custom port numbers</strong> (<code>8443</code>, <code>1521</code>)</td>
+            <td>Kept</td>
+            <td><code>PORT_0001</code></td>
+            <td>Use <code>max-sec</code> if custom ports hint at internal apps.</td>
+          </tr>
+          <tr>
+            <td><strong>VLAN IDs</strong> (<code>20</code>, <code>100</code>)</td>
+            <td>Kept</td>
+            <td><code>VLAN_0001</code></td>
+            <td>VLAN <em>names</em> are always redacted in both profiles.</td>
+          </tr>
+          <tr>
+            <td><strong>Interface names</strong> (<code>port1</code>, <code>Gi0/1</code>)</td>
+            <td>Kept</td>
+            <td><code>IFACE_0001</code></td>
+            <td>Use <code>max-sec</code> to hide hardware models and subinterface IDs.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <div></div>
+        <a class="next" href="getting-started.html">
+          <span class="dir">Next →</span>
+          <span class="title">Getting Started (Windows, Linux, macOS)</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#explore">Explore the Guides</a>
+      <a href="#why-confcloak">Core Design Principles</a>
+      <a href="#profiles">balanced vs max-sec</a>
+    </aside>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security &amp; Cyber Review — ConfCloak Documentation</title>
+  <meta name="description" content="In-depth cyber review report, cryptography verification, parser hardening, and operational security checklist for ConfCloak.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">{ }</span>
+        <span>ConfCloak Docs</span>
+      </a>
+      <span class="version-pill">v0.1.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="search-trigger" class="btn-ghost" type="button">Search <span class="kbd">Ctrl K</span></button>
+      <button id="theme-toggle" class="btn-ghost" type="button">Light</button>
+      <a class="btn-ghost" href="https://github.com/callumau/ai_config_cleaner" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link" href="getting-started.html">Getting Started (Win/Linux/Mac)</a>
+        <a class="nav-link" href="workflow-examples.html">Workflow &amp; Real Examples</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Operations &amp; Security</div>
+        <a class="nav-link" href="multi-project.html">Multi-Project &amp; Environments</a>
+        <a class="nav-link active" href="security.html">Security &amp; Cyber Review</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Repository</div>
+        <a class="nav-link" href="WORKFLOW.md">Markdown Walkthrough ↗</a>
+        <a class="nav-link" href="https://github.com/callumau/ai_config_cleaner/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <p class="eyebrow">In-Depth Security Assessment</p>
+      <h1>Security Architecture &amp; Cyber Review</h1>
+      <p class="lead">
+        Summary of the source-level cyber review of ConfCloak (<code>src/confcloak/</code>, CI workflows, and lockfiles),
+        covering cryptography, parser safety, filesystem hygiene, supply chain, and operational hardening.
+      </p>
+
+      <div class="callout success">
+        <div class="callout-title">Cyber Review Verdict: PASS (Hardened)</div>
+        <p>
+          <strong>0 Critical / 0 High / 0 Medium findings.</strong> Two Low-severity production <code>assert</code>
+          statements (<code>S101</code>) in <code>audit.py</code> and <code>config.py</code> were replaced with explicit
+          runtime guards so behaviour remains identical under <code>python -O</code>. All 304 tests and
+          <code>ruff check</code> pass cleanly.
+        </p>
+      </div>
+
+      <h2 id="controls-verified">1. Security Controls Verified</h2>
+      <table>
+        <thead>
+          <tr><th>Domain</th><th>Control &amp; Evidence Checked</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Cryptography &amp; KDF</strong></td>
+            <td><code>crypto.py</code>: Argon2id (<code>256 MiB</code>, <code>t=4</code>, <code>p=4</code>, 32-byte salt) with strict KDF parameter bounds on load (<code>8–512 MiB</code>, <code>t=1..6</code>, <code>p=1..8</code>) and <code>50 MiB</code> vault size cap. AES-256-GCM with fresh 96-bit random nonce per save and full JSON header bound as AEAD AAD.</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+          <tr>
+            <td><strong>Vault &amp; Unlinkability</strong></td>
+            <td><code>vault.py</code>: Per-vault 256-bit random <code>vault_secret</code> with domain-separated <code>HMAC-SHA3-256(vault_secret, category || "\0" || value)</code>. One-way secret stripping (<code>store_secrets_in_vault: false</code> by default).</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+          <tr>
+            <td><strong>Filesystem &amp; Symlinks</strong></td>
+            <td><code>vault.py</code>, <code>cli.py</code>: Ancestor symlink rejection, path-aliasing guards (cannot overwrite vault/input/config), atomic writes via <code>mkstemp</code> + <code>chmod(0o600)</code> + <code>fsync</code> + <code>os.replace</code>, strict relative filename validation (blocks <code>..</code>, drive letters, NUL bytes).</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+          <tr>
+            <td><strong>XML &amp; Parser Safety</strong></td>
+            <td><code>parsers/generic.py</code>: <code>_strip_xml_metadata()</code> strips <code>&lt;!DOCTYPE&gt;</code>, <code>&lt;!ENTITY&gt;</code>, processing instructions, and comments outside CDATA before <code>xml.etree.ElementTree.fromstring</code> (Expat does not fetch external entities).</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+          <tr>
+            <td><strong>Fail-Closed Audit Gate</strong></td>
+            <td><code>audit.py</code>: Independent pass over all sanitised output before disk write; blocks on unredacted IPs, MACs, emails, FQDNs, PEM blocks, secret lines/XML secret tags, URL credentials, <code>Authorization</code> headers, high-entropy tokens, and <code>force_redact_patterns</code>.</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+          <tr>
+            <td><strong>Supply Chain &amp; CI</strong></td>
+            <td><code>pyproject.toml</code>, <code>.github/workflows/ci.yml</code>: 4 direct runtime deps hash-pinned in <code>uv.lock</code> &amp; <code>requirements.lock</code>; <code>hatchling==1.27.0</code> pinned; GitHub Actions pinned to full 40-char commit SHAs with <code>permissions: contents: read</code> and <code>persist-credentials: false</code>.</td>
+            <td><span class="badge green">Verified</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="findings">2. Findings &amp; Remediations</h2>
+      <ul>
+        <li>
+          <strong>[LOW — Remediated] Production <code>assert</code> statements (<code>S101</code>):</strong>
+          <code>src/confcloak/audit.py:267</code> and <code>src/confcloak/config.py:155</code> used <code>assert</code>
+          for runtime type narrowing, which is stripped if invoked with <code>python -O</code>. Replaced with explicit
+          <code>if ...:</code> checks.
+        </li>
+        <li>
+          <strong>[INFO — Accepted Design] Seeded PRNG in <code>ip_mapper.py:212</code> (<code>S311</code>):</strong>
+          <code>random.Random(seed)</code> is seeded from <code>HMAC-SHA3-256(vault_secret, "IP_RNG\0v1")</code> for
+          deterministic synthetic subnet shuffling within a vault. Because <code>vault_secret</code> is 256-bit
+          cryptographic randomness and synthetic IPs are not cryptographic keys, this is appropriate.
+        </li>
+        <li>
+          <strong>[INFO — Operational Note] Windows NTFS ACLs:</strong>
+          <code>os.chmod(..., 0o600)</code> enforces owner-only permissions on Linux/macOS, but Windows does not map
+          POSIX mode bits to NTFS ACLs. Store project folders inside your private Windows user profile.
+        </li>
+      </ul>
+
+      <h2 id="checklist">3. High-Security Operational Checklist</h2>
+      <ul>
+        <li>Store your vault passphrase in a team password manager — always use the interactive hidden prompt rather than passing secrets in shell commands.</li>
+        <li>Create a fresh vault per client or engagement (<code>confcloak init --profile max-sec --write-config</code> for regulated workloads).</li>
+        <li>Populate <code>force_redact_patterns</code> in <code>.confcloak.json</code> with organisation, client, site, and ticket-ID regexes.</li>
+        <li>Upload <strong>only</strong> <code>./sanitised/</code> (<code>AI_CONTEXT.md</code> + <code>FILE_####.*</code>) — never upload <code>.confcloak.vault</code>, <code>.confcloak.json</code>, <code>audit.json</code>, or <code>RESTORE_REPORT.md</code>.</li>
+        <li>After <code>confcloak restore</code>, complete every item in <code>RESTORE_REPORT.md</code>, validate in a lab, and deploy via change control.</li>
+      </ul>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="multi-project.html">
+          <span class="dir">← Previous</span>
+          <span class="title">Multi-Project &amp; Environments</span>
+        </a>
+        <div></div>
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#controls-verified">1. Controls Verified</a>
+      <a href="#findings">2. Findings &amp; Remediations</a>
+      <a href="#checklist">3. Operational Checklist</a>
+    </aside>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

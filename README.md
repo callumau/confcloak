@@ -4,6 +4,7 @@ Sanitise network configs before sharing them with AI assistants or vendor suppor
 
 ConfCloak combines **20 vendor-aware parsers**, a **local encrypted vault**, and an **independent fail-closed leak audit gate**.
 
+- **[Interactive Operator Docs (`docs/index.html`)](docs/index.html)** — Pylora-style knowledge base with Windows/Linux/macOS copy-paste setup guides, visual diagrams, and cyber review report.
 - **[End-to-End Workflow & Examples](docs/WORKFLOW.md)** — real Before/After FortiGate & Huawei configs, `AI_CONTEXT.md`, and `RESTORE_REPORT.md`.
 - **[Security & Threat Model](SECURITY.md)** — crypto details, residual risks, and high-security operational checklist.
 

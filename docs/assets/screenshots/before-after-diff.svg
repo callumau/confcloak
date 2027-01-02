@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 330" width="980" height="330" font-family="ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace">
+  <rect width="980" height="330" rx="10" fill="#0b0f14" stroke="#262e3a" stroke-width="1.5"/>
+
+  <!-- Column 1: Raw -->
+  <rect x="14" y="14" width="308" height="302" rx="8" fill="#131820" stroke="#f85149" stroke-opacity="0.45"/>
+  <rect x="14" y="14" width="308" height="30" rx="8" fill="rgba(248,81,73,0.12)"/>
+  <text x="26" y="33" fill="#f85149" font-size="12" font-weight="700" font-family="-apple-system, sans-serif">RAW FORTIGATE (SENSITIVE)</text>
+  <g font-size="11.5" fill="#e6edf3">
+    <text x="24" y="66">set hostname "<tspan fill="#f85149">ACME-MEL-FW01</tspan>"</text>
+    <text x="24" y="90">edit "<tspan fill="#f85149">SVC_SAP_PROD</tspan>"</text>
+    <text x="24" y="112">  set tcp-portrange <tspan fill="#d29922">8443</tspan></text>
+    <text x="24" y="136">edit "<tspan fill="#f85149">CORP_FINANCE_NET</tspan>"</text>
+    <text x="24" y="158">  set subnet <tspan fill="#f85149">10.50.10.0</tspan> 255.255.255.0</text>
+    <text x="24" y="182">set name "<tspan fill="#f85149">Allow-Finance-SAP</tspan>"</text>
+    <text x="24" y="206">set srcintf "<tspan fill="#d29922">port1</tspan>"</text>
+    <text x="24" y="230">set service "<tspan fill="#3fb950">HTTPS</tspan>" "<tspan fill="#f85149">SVC_SAP_PROD</tspan>"</text>
+    <text x="24" y="254">set psksecret <tspan fill="#f85149">ENC AAAA1234secret==</tspan></text>
+    <text x="24" y="278">set comments "<tspan fill="#f85149">Jane - CHG00421</tspan>"</text>
+  </g>
+
+  <!-- Column 2: balanced -->
+  <rect x="336" y="14" width="308" height="302" rx="8" fill="#131820" stroke="#58a6ff" stroke-opacity="0.5"/>
+  <rect x="336" y="14" width="308" height="30" rx="8" fill="rgba(88,166,255,0.12)"/>
+  <text x="348" y="33" fill="#58a6ff" font-size="12" font-weight="700" font-family="-apple-system, sans-serif">--profile balanced (DEFAULT)</text>
+  <g font-size="11.5" fill="#e6edf3">
+    <text x="346" y="66">set hostname "<tspan fill="#58a6ff">HOST_0001</tspan>"</text>
+    <text x="346" y="90">edit "<tspan fill="#58a6ff">SVC_0001</tspan>"</text>
+    <text x="346" y="112">  set tcp-portrange <tspan fill="#3fb950">8443</tspan></text>
+    <text x="346" y="136">edit "<tspan fill="#58a6ff">OBJ_0001</tspan>"</text>
+    <text x="346" y="158">  set subnet <tspan fill="#58a6ff">100.72.10.0</tspan> 255.255.255.0</text>
+    <text x="346" y="182">set name "<tspan fill="#58a6ff">POL_0001</tspan>"</text>
+    <text x="346" y="206">set srcintf "<tspan fill="#3fb950">port1</tspan>"</text>
+    <text x="346" y="230">set service "<tspan fill="#3fb950">HTTPS</tspan>" "<tspan fill="#58a6ff">SVC_0001</tspan>"</text>
+    <text x="346" y="254">set psksecret <tspan fill="#d29922">REDACTED_SECRET_0001</tspan></text>
+    <text x="346" y="278">set comments "<tspan fill="#58a6ff">DESC_0001</tspan>"</text>
+  </g>
+
+  <!-- Column 3: max-sec -->
+  <rect x="658" y="14" width="308" height="302" rx="8" fill="#131820" stroke="#3fb950" stroke-opacity="0.5"/>
+  <rect x="658" y="14" width="308" height="30" rx="8" fill="rgba(63,185,80,0.12)"/>
+  <text x="670" y="33" fill="#3fb950" font-size="12" font-weight="700" font-family="-apple-system, sans-serif">--profile max-sec (MAXIMUM)</text>
+  <g font-size="11.5" fill="#e6edf3">
+    <text x="668" y="66">set hostname "<tspan fill="#3fb950">HOST_0001</tspan>"</text>
+    <text x="668" y="90">edit "<tspan fill="#3fb950">SVC_0001</tspan>"</text>
+    <text x="668" y="112">  set tcp-portrange <tspan fill="#3fb950">PORT_0001</tspan></text>
+    <text x="668" y="136">edit "<tspan fill="#3fb950">OBJ_0001</tspan>"</text>
+    <text x="668" y="158">  set subnet <tspan fill="#3fb950">100.72.10.0</tspan> 255.255.255.0</text>
+    <text x="668" y="182">set name "<tspan fill="#3fb950">POL_0001</tspan>"</text>
+    <text x="668" y="206">set srcintf "<tspan fill="#3fb950">IFACE_0001</tspan>"</text>
+    <text x="668" y="230">set service "<tspan fill="#3fb950">SVC_0002</tspan>" "<tspan fill="#3fb950">SVC_0001</tspan>"</text>
+    <text x="668" y="254">set psksecret <tspan fill="#d29922">REDACTED_SECRET_0001</tspan></text>
+    <text x="668" y="278">set comments "<tspan fill="#3fb950">DESC_0001</tspan>"</text>
+  </g>
+</svg>
